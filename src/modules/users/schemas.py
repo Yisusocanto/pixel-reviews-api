@@ -1,3 +1,5 @@
+import uuid
+
 from pydantic import EmailStr
 
 from src.modules.users.models import UserResponse
@@ -18,6 +20,20 @@ class UserReviewStats(ConfigBase):
 
 class UserStats(UserReviewStats):
     total_likes: int
+
+
+class SimpleUserWithFollow(ConfigBase):
+    id: uuid.UUID
+    username: str
+    profile_photo_url: str | None = None
+    follows_you: bool
+    following: bool
+
+
+class UserCursorPagination(ConfigBase):
+    users: list[SimpleUserWithFollow]
+    next_cursor: uuid.UUID | None = None
+    has_more: bool
 
 
 class UpdatePasswordRequest(ConfigBase):

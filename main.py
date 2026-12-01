@@ -24,6 +24,7 @@ from src.modules.comment_moderation.admin_router import (
 from src.modules.comments.router import router as comments_router
 from src.modules.discover.router import router as discover_router
 from src.modules.fav_user_games.router import router as fav_user_games_router
+from src.modules.follows.router import router as follow_router
 from src.modules.games.router import router as games_router
 from src.modules.genres.router import router as genres_router
 from src.modules.moderation.router import router as moderation_router
@@ -131,6 +132,7 @@ app.include_router(discover_router)
 app.include_router(report_router)
 app.include_router(admin_report_router)
 app.include_router(admin_social_router)
+app.include_router(follow_router)
 
 
 @app.get("/health", tags=["Health"])

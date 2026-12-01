@@ -1,11 +1,22 @@
 import uuid
 
+from pydantic import Field
+
 from src.core.mixins import TimestampMixin
 from src.modules.games.models import Game
 from src.modules.reviews.models import ReviewBase
 from src.modules.users.models import UserResponse
 from src.schemas.moderation import ModerationInfo
 from src.schemas.pagination import Pagination
+
+
+class ReviewAuthor(UserResponse):
+    follows_you: bool = False
+    is_following: bool = Field(
+        default=False,
+        validation_alias="is_following",
+        serialization_alias="following",
+    )
 
 
 class ReviewResponse(ReviewBase, TimestampMixin):
@@ -16,7 +27,7 @@ class ReviewResponse(ReviewBase, TimestampMixin):
     comments_count: int = 0
     moderation: ModerationInfo | None = None
 
-    user: UserResponse
+    user: ReviewAuthor
     game: Game
 
 

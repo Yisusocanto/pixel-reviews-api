@@ -17,6 +17,7 @@ from src.lib.limiter import limiter
 from src.modules.comment_moderation.models import CommentModeration
 from src.modules.comments.models import Comment
 from src.modules.developers.models import Developer
+from src.modules.follows.models import Follow
 from src.modules.games.models import Game
 from src.modules.genres.models import Genre
 from src.modules.likes.models import Like
@@ -39,6 +40,7 @@ REGISTERED_MODELS = (
     Comment,
     CommentModeration,
     Developer,
+    Follow,
     Game,
     Genre,
     Like,

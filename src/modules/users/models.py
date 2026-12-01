@@ -18,6 +18,7 @@ from src.schemas.config_base import ConfigBase
 if TYPE_CHECKING:
     from src.modules.comment_moderation.models import CommentModeration
     from src.modules.comments.models import Comment
+    from src.modules.follows.models import Follow
     from src.modules.games.models import Game
     from src.modules.likes.models import Like
     from src.modules.reports.models import Report
@@ -79,6 +80,20 @@ class User(UserBase, TimestampMixin, table=True):
     )
     reports: list["Report"] = Relationship(  # noqa: UP037
         back_populates="reporter", sa_relationship_kwargs={"cascade": "all, delete-orphan"}
+    )
+    following: list[Follow] = Relationship(
+        back_populates="follower",
+        sa_relationship_kwargs={
+            "foreign_keys": "[Follow.follower_id]",
+            "cascade": "all, delete-orphan",
+        },
+    )
+    followers: list[Follow] = Relationship(
+        back_populates="following",
+        sa_relationship_kwargs={
+            "foreign_keys": "[Follow.following_id]",
+            "cascade": "all, delete-orphan",
+        },
     )
 
 

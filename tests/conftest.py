@@ -21,6 +21,7 @@ from src.modules.follows.models import Follow
 from src.modules.games.models import Game
 from src.modules.genres.models import Genre
 from src.modules.likes.models import Like
+from src.modules.notifications.models import Notification
 from src.modules.password_reset_tokens.models import PasswordResetToken
 from src.modules.platforms.models import Platform
 from src.modules.publisher.models import Publisher
@@ -44,6 +45,7 @@ REGISTERED_MODELS = (
     Game,
     Genre,
     Like,
+    Notification,
     PasswordResetToken,
     Platform,
     Publisher,

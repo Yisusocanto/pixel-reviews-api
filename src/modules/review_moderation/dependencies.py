@@ -2,7 +2,8 @@ from typing import Annotated
 
 from fastapi import Depends
 
-from src.modules.auth.dependencies import SessionDep
+from src.db.database import SessionDep
+from src.modules.notifications.dependencies import NotificationServiceDep
 from src.modules.review_moderation.repository import ReviewModerationRepository
 from src.modules.review_moderation.service import ReviewModerationService
 from src.modules.reviews.dependencies import ReviewServiceDep
@@ -21,12 +22,14 @@ ReviewModerationRepositoryDep = Annotated[
 
 
 def get_review_moderation_service(
-    repo: ReviewModerationRepositoryDep, review_service: ReviewServiceDep
+    repo: ReviewModerationRepositoryDep,
+    review_service: ReviewServiceDep,
+    notification_service: NotificationServiceDep,
 ) -> ReviewModerationService:
     """
     Dependency that provides an instance of ReviewModerationService.
     """
-    return ReviewModerationService(repo, review_service)
+    return ReviewModerationService(repo, review_service, notification_service)
 
 
 ReviewModerationServiceDep = Annotated[

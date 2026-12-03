@@ -6,13 +6,16 @@ from src.core.settings import settings
 from src.modules.follows.models import Follow
 from src.modules.follows.repository import FollowRepository
 from src.modules.follows.schemas import FollowSummary
+from src.modules.notifications.models import CreateNotification, EntityType, NotificationType
+from src.modules.notifications.service import NotificationService
 from src.modules.users.models import User
 from src.modules.users.schemas import SimpleUserWithFollow, UserCursorPagination
 
 
 class FollowService:
-    def __init__(self, repo: FollowRepository):
+    def __init__(self, repo: FollowRepository, notification_service: NotificationService):
         self.repo = repo
+        self.notification_service = notification_service
 
     @staticmethod
     def _build_profile_photo_url(profile_photo_key: str | None) -> str | None:
@@ -32,7 +35,17 @@ class FollowService:
                 detail="You cannot follow yourself",
             )
         follow = Follow(follower_id=current_user.id, following_id=target_user.id)
-        await self.repo.add(follow)
+        created = await self.repo.add(follow)
+        if created:
+            notification = CreateNotification(
+                recipient_id=target_user.id,
+                actor_id=current_user.id,
+                type=NotificationType.NEW_FOLLOWER,
+                entity_id=follow.id,
+                entity_type=EntityType.FOLLOW,
+                metadata_info={"actorUsername": current_user.username},
+            )
+            await self.notification_service.add(notification)
 
     async def unfollow(self, current_user: User, target_user: User) -> None:
         if target_user.id == current_user.id:

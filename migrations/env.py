@@ -16,6 +16,7 @@ from src.modules.follows.models import Follow  # noqa: F401
 from src.modules.games.models import Game  # noqa: F401
 from src.modules.genres.models import Genre  # noqa: F401
 from src.modules.likes.models import Like  # noqa: F401
+from src.modules.notifications.models import Notification  # noqa: F401
 from src.modules.password_reset_tokens.models import PasswordResetToken  # noqa: F401
 from src.modules.platforms.models import Platform  # noqa: F401
 from src.modules.publisher.models import Publisher  # noqa: F401

@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from src.modules.follows.models import Follow
     from src.modules.games.models import Game
     from src.modules.likes.models import Like
+    from src.modules.notifications.models import Notification
     from src.modules.reports.models import Report
     from src.modules.reviews.models import Review
     from src.modules.wishlists.models import Wishlist
@@ -93,6 +94,19 @@ class User(UserBase, TimestampMixin, table=True):
         sa_relationship_kwargs={
             "foreign_keys": "[Follow.following_id]",
             "cascade": "all, delete-orphan",
+        },
+    )
+    notifications: list[Notification] = Relationship(
+        back_populates="recipient",
+        sa_relationship_kwargs={
+            "foreign_keys": "[Notification.recipient_id]",
+            "cascade": "all, delete-orphan",
+        },
+    )
+    events: list[Notification] = Relationship(
+        back_populates="actor",
+        sa_relationship_kwargs={
+            "foreign_keys": "[Notification.actor_id]",
         },
     )
 

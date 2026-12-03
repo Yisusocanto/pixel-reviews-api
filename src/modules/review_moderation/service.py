@@ -2,6 +2,8 @@ import uuid
 
 from fastapi import HTTPException, status
 
+from src.modules.notifications.models import CreateNotification, EntityType, NotificationType
+from src.modules.notifications.service import NotificationService
 from src.modules.review_moderation.models import ReviewModeration
 from src.modules.review_moderation.repository import ReviewModerationRepository
 from src.modules.review_moderation.schemas import (
@@ -24,9 +26,15 @@ from src.schemas.moderation import (
 
 
 class ReviewModerationService:
-    def __init__(self, repo: ReviewModerationRepository, review_service: ReviewService):
+    def __init__(
+        self,
+        repo: ReviewModerationRepository,
+        review_service: ReviewService,
+        notification_service: NotificationService | None = None,
+    ):
         self.repo = repo
         self.review_service = review_service
+        self.notification_service = notification_service
 
     async def create(self, data: ModerationVerdictRequest) -> ModerationVerdictResult:
         review = await self.review_service.get_by_id(data.id)
@@ -50,7 +58,27 @@ class ReviewModerationService:
             reason=data.reason,
             scores=data.scores,
         )
-        await self.repo.save_verdict(review, moderation)
+        saved_review = await self.repo.save_verdict(review, moderation)
+
+        if self.notification_service and moderation.verdict == Verdict.REJECT:
+            await self.notification_service.add(
+                CreateNotification(
+                    recipient_id=saved_review.user_id,
+                    actor_id=None,
+                    type=NotificationType.MODERATION_VERDICT,
+                    entity_id=saved_review.id,
+                    entity_type=EntityType.REVIEW,
+                    metadata_info={
+                        "reviewId": str(saved_review.id),
+                        "reviewTitle": saved_review.title or "",
+                        "gameTitle": saved_review.game.title if saved_review.game else "",
+                        "gameSlug": saved_review.game.slug if saved_review.game else "",
+                        "verdict": "rejected",
+                        "reason": data.reason or "",
+                    },
+                )
+            )
+
         return ModerationVerdictResult(result="applied")
 
     async def get_queue(
@@ -116,6 +144,26 @@ class ReviewModerationService:
             note=data.note,
         )
         updated_review = await self.repo.save_verdict(review, moderation)
+
+        if self.notification_service:
+            await self.notification_service.add(
+                CreateNotification(
+                    recipient_id=updated_review.user_id,
+                    actor_id=None,
+                    type=NotificationType.MODERATION_VERDICT,
+                    entity_id=updated_review.id,
+                    entity_type=EntityType.REVIEW,
+                    metadata_info={
+                        "reviewId": str(updated_review.id),
+                        "reviewTitle": updated_review.title or "",
+                        "gameTitle": updated_review.game.title if updated_review.game else "",
+                        "gameSlug": updated_review.game.slug if updated_review.game else "",
+                        "verdict": "approved" if verdict == Verdict.APPROVE else "rejected",
+                        "reason": reason or "",
+                    },
+                )
+            )
+
         return self._to_admin_review_item(updated_review)
 
     @staticmethod

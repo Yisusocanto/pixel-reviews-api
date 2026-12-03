@@ -29,6 +29,7 @@ from src.modules.games.router import router as games_router
 from src.modules.genres.router import router as genres_router
 from src.modules.moderation.router import router as moderation_router
 from src.modules.moderation.sweeper import run_sweeper_loop
+from src.modules.notifications.router import router as notifications_router
 from src.modules.platforms.router import router as platforms_router
 from src.modules.reports.admin_router import router as admin_report_router
 from src.modules.reports.router import router as report_router
@@ -133,6 +134,7 @@ app.include_router(report_router)
 app.include_router(admin_report_router)
 app.include_router(admin_social_router)
 app.include_router(follow_router)
+app.include_router(notifications_router)
 
 
 @app.get("/health", tags=["Health"])

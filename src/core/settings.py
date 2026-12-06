@@ -37,11 +37,11 @@ class Settings(BaseSettings):
     RESEND_API_KEY: str = ""
     RESEND_DOMAIN: str = "onboarding@resend.dev"
 
-    CF_ACCOUNT_ID: str
-    CF_BUCKET: str
-    CF_PUBLIC_URL: str
-    CF_ACCESS_KEY_ID: str
-    CF_SECRET_ACCESS_KEY: str
+    CF_ACCOUNT_ID: str = ""
+    CF_BUCKET: str = ""
+    CF_PUBLIC_URL: str = ""
+    CF_ACCESS_KEY_ID: str = ""
+    CF_SECRET_ACCESS_KEY: str = ""
 
     MODERATION_SWEEPER_INTERVAL_SECONDS: int = 600
     MODERATION_SWEEPER_STALE_MINUTES: int = 10
@@ -59,6 +59,14 @@ class Settings(BaseSettings):
             or self.JWT_SECRET_KEY == "supersecret_jwt_key_change_me_in_production"
         ):
             raise ValueError("JWT_SECRET_KEY must be set to a secure value in production")
+        if self.ENVIRONMENT == "production" and (
+            not self.CF_ACCOUNT_ID
+            or not self.CF_BUCKET
+            or not self.CF_PUBLIC_URL
+            or not self.CF_ACCESS_KEY_ID
+            or not self.CF_SECRET_ACCESS_KEY
+        ):
+            raise ValueError("Cloudflare R2 credentials (CF_*) must be set in production")
         return self
 
 

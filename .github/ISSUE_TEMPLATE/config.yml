@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Live Application (Pixel Reviews)
+    url: https://www.pixelreviews.app
+    about: Try Pixel Reviews in production before reporting an issue
+  - name: Frontend Issues (pixel-reviews-frontend)
+    url: https://github.com/Yisusocanto/pixel-reviews-frontend/issues
+    about: UI, routing, SEO, or Next.js client issues
+  - name: Moderation Worker Issues (pixel-reviews-moderator)
+    url: https://github.com/Yisusocanto/pixel-reviews-moderator/issues
+    about: RabbitMQ worker, deterministic rules, or Gemini judge issues

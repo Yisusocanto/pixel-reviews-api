@@ -1,6 +1,7 @@
 # Pixel Reviews API
 
 [![CI](https://github.com/Yisusocanto/pixel-reviews-api/actions/workflows/ci.yml/badge.svg)](https://github.com/Yisusocanto/pixel-reviews-api/actions/workflows/ci.yml)
+[![Live App](https://img.shields.io/badge/Live-pixelreviews.app-7c3aed.svg)](https://www.pixelreviews.app)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.14-3776AB.svg)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.141-009688.svg)](https://fastapi.tiangolo.com/)
@@ -15,7 +16,30 @@ RESTful backend service for **Pixel Reviews**, an open-source video game discove
 
 ---
 
+## Live Product Preview
+
+Pixel Reviews is live in production at **[pixelreviews.app](https://www.pixelreviews.app)** — this API powers the web platform below:
+
+![Pixel Reviews Landing Page](./docs/screenshots/landing.png)
+
+| Community Reviews Feed | Game Catalog, Ratings & Reviews |
+| :---: | :---: |
+| ![Community Reviews Feed](./docs/screenshots/feed.png) | ![Game Detail Page](./docs/screenshots/game-detail.png) |
+
+---
+
 ## Architecture & Engineering Highlights
+
+```mermaid
+flowchart LR
+    FE["Next.js Frontend (pixelreviews.app)"] -->|HTTPS REST| API["FastAPI Backend (pixel-reviews-api)"]
+    API --> PG["PostgreSQL 17 (SQLModel + Alembic)"]
+    API --> RD["Redis 7 (Cache + Rate Limits)"]
+    API --> EXT["IGDB / Cloudflare R2 / Gemini / Resend"]
+    API -->|"Publish moderation.*.check"| RMQ["RabbitMQ 4 (Quorum Queues + DLX)"]
+    RMQ --> GO["Go Moderator Worker (Rules + Gemini)"]
+    GO -->|"POST /internal/moderation/verdicts"| API
+```
 
 - **Domain-Driven Modular Structure:** Organized by domain (`auth`, `users`, `games`, `reviews`, `comments`, `likes`, `wishlists`, `reports`, `review_moderation`, `comment_moderation`, `social_studio`, `discover`, `developers`, `publishers`, `genres`, `platforms`, `stores`) using a strict `Router -> Service -> Repository` layered pattern and FastAPI dependency injection.
 - **Pixel Social Studio & Gemini AI Service (`social_studio` + `services/gemini`):**
@@ -178,6 +202,16 @@ uv run ruff check
 # Verify code formatting
 uv run ruff format --check
 ```
+
+---
+
+## Contributing
+
+Contributions, bug reports, and feature ideas are welcome! Unit and integration tests stub external services (`IGDB`, `Gemini`, `Resend`, `Cloudflare R2`, `RabbitMQ`), so you can contribute without external API accounts.
+
+- Read [`CONTRIBUTING.md`](./CONTRIBUTING.md) for minimal local setup, architecture rules, and verification commands.
+- Review our [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md) before participating.
+- Browse open [`good first issue`](https://github.com/Yisusocanto/pixel-reviews-api/labels/good%20first%20issue) and [`help wanted`](https://github.com/Yisusocanto/pixel-reviews-api/labels/help%20wanted) issues.
 
 ---
 

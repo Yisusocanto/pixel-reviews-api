@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from pathlib import Path
 
 from botocore.client import BaseClient
 from botocore.exceptions import BotoCoreError, ClientError
@@ -47,3 +48,36 @@ class StorageService:
             raise StorageError(f"Could not delete {key}") from error
 
         logger.info("[STORAGE] Deleted %s", key)
+
+
+class LocalStorageService:
+    """Development fallback when Cloudflare R2 is not configured.
+
+    Writes uploads to a local directory instead of R2 so the app
+    can run locally without any CF_* credentials.
+    """
+
+    def __init__(self, base_dir: str = ".local_uploads") -> None:
+        self.base_dir = Path(base_dir)
+
+    async def upload(
+        self,
+        key: str,
+        data: bytes,
+        content_type: str,
+        cache_control: str | None = None,
+    ) -> None:
+        path = self.base_dir / key
+        await asyncio.to_thread(path.parent.mkdir, parents=True, exist_ok=True)
+        await asyncio.to_thread(path.write_bytes, data)
+        logger.warning(
+            "[STORAGE] R2 not configured, saved %s to local storage (%d bytes, %s)",
+            key,
+            len(data),
+            content_type,
+        )
+
+    async def delete(self, key: str) -> None:
+        path = self.base_dir / key
+        await asyncio.to_thread(path.unlink, missing_ok=True)
+        logger.warning("[STORAGE] R2 not configured, deleted local file %s", key)

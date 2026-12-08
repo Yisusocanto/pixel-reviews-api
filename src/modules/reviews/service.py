@@ -5,7 +5,6 @@ from datetime import UTC, datetime
 from fastapi import BackgroundTasks, HTTPException, status
 from sqlalchemy.exc import IntegrityError
 
-from src.modules.follows.service import FollowService
 from src.modules.games.schemas import GameStats
 from src.modules.games.service import GameService
 from src.modules.review_moderation.models import Judge, ReviewModeration, Verdict
@@ -26,12 +25,10 @@ class ReviewService:
         repo: ReviewRepository,
         game_service: GameService,
         moderation_producer: ModerationProducer,
-        follow_service: FollowService | None = None,
     ):
         self.repo = repo
         self.game_service = game_service
         self.moderation_producer = moderation_producer
-        self.follow_service = follow_service
 
     def _build_review_response(
         self,
@@ -40,16 +37,8 @@ class ReviewService:
         is_liked: bool,
         comments_count: int,
         current_user_id: uuid.UUID | None,
-        following_ids: set[uuid.UUID] | None = None,
-        follower_ids: set[uuid.UUID] | None = None,
     ) -> ReviewResponse:
-        author = ReviewAuthor.model_validate(
-            review.user,
-            update={
-                "is_following": review.user_id in (following_ids or set()),
-                "follows_you": review.user_id in (follower_ids or set()),
-            },
-        )
+        author = ReviewAuthor.model_validate(review.user)
         return ReviewResponse.model_validate(
             review,
             update={
@@ -131,21 +120,12 @@ class ReviewService:
         ):
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Review not found")
 
-        following_ids: set[uuid.UUID] = set()
-        follower_ids: set[uuid.UUID] = set()
-        if current_user_id and self.follow_service and review.user_id != current_user_id:
-            following_ids, follower_ids = await self.follow_service.get_relationships(
-                viewer_id=current_user_id, target_ids=[review.user_id]
-            )
-
         return self._build_review_response(
             review=review,
             likes_count=count,
             is_liked=is_liked,
             comments_count=comments_count,
             current_user_id=current_user_id,
-            following_ids=following_ids,
-            follower_ids=follower_ids,
         )
 
     async def get_by_id(self, review_id: uuid.UUID) -> Review:
@@ -189,14 +169,6 @@ class ReviewService:
             game_id=game_id,
             current_user_id=current_user_id,
         )
-        following_ids: set[uuid.UUID] = set()
-        follower_ids: set[uuid.UUID] = set()
-        if current_user_id and self.follow_service and result:
-            author_ids = [review.user_id for review, _, _, _ in result]
-            following_ids, follower_ids = await self.follow_service.get_relationships(
-                viewer_id=current_user_id, target_ids=author_ids
-            )
-
         reviews = [
             self._build_review_response(
                 review=review,
@@ -204,8 +176,6 @@ class ReviewService:
                 is_liked=is_liked,
                 comments_count=comments_count,
                 current_user_id=current_user_id,
-                following_ids=following_ids,
-                follower_ids=follower_ids,
             )
             for review, count, is_liked, comments_count in result
         ]

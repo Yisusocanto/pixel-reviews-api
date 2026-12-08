@@ -5,6 +5,7 @@ from fastapi import APIRouter, BackgroundTasks, File, Query, Request, UploadFile
 from src.lib.limiter import get_email_key, limiter
 from src.modules.auth.dependencies import CurrentUserDep, OptionalCurrentUserDep
 from src.modules.fav_user_games.dependencies import FavUserGameServiceDep
+from src.modules.feed.dependencies import FeedServiceDep
 from src.modules.games.models import Game
 from src.modules.likes.dependencies import LikeServiceDep
 from src.modules.reviews.dependencies import ReviewServiceDep
@@ -106,14 +107,16 @@ async def user_stats(
 @router.get("/{username}/reviews", response_model=ReviewPagination)
 async def user_reviews(
     service: UserServiceDep,
+    feed_service: FeedServiceDep,
     username: str,
     optional_current_user: OptionalCurrentUserDep,
     page: Annotated[int, Query(ge=1)] = 1,
     limit: Annotated[int, Query(ge=1)] = 10,
 ):
+    user = await service.get_user(username)
     current_user_id = optional_current_user.id if optional_current_user else None
-    return await service.get_user_reviews(
-        page=page, limit=limit, username=username, current_user_id=current_user_id
+    return await feed_service.get_user_reviews(
+        page=page, limit=limit, user_id=user.id, current_user_id=current_user_id
     )
 
 

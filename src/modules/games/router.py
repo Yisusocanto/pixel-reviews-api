@@ -3,6 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, BackgroundTasks, Query, Request
 
 from src.modules.auth.dependencies import OptionalCurrentUserDep
+from src.modules.feed.dependencies import FeedServiceDep
 from src.modules.games.dependencies import GameServiceDep
 from src.modules.games.schemas import GamePagination, GameResponse, GameStats
 from src.modules.games.translation import translate_and_persist_game_es
@@ -58,14 +59,14 @@ async def game_details(
 async def get_game_reviews(
     game_slug: str,
     game_service: GameServiceDep,
-    review_service: ReviewServiceDep,
+    feed_service: FeedServiceDep,
     page: Annotated[int, Query(ge=1)] = 1,
     limit: Annotated[int, Query(ge=1)] = 10,
     current_user: OptionalCurrentUserDep = None,
 ):
     game = await game_service.get_game_detail(game_slug)
     current_user_id = current_user.id if current_user else None
-    return await review_service.get_all(
+    return await feed_service.get_game_reviews(
         page=page, limit=limit, game_id=game.id, current_user_id=current_user_id
     )
 

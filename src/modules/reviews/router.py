@@ -12,6 +12,7 @@ from src.modules.likes.schema import LikeToggleResponse
 from src.modules.reviews.dependencies import ReviewServiceDep
 from src.modules.reviews.models import Review, ReviewCreate, ReviewUpdate
 from src.modules.reviews.schemas import ReviewPagination, ReviewResponse
+from src.modules.users.schemas import UserCursorPagination
 
 router = APIRouter(
     prefix="/reviews",
@@ -88,6 +89,23 @@ async def toggle_like(
 ):
     liked, likes_count = await like_service.toggle(review_id=review_id, user_id=current_user.id)
     return LikeToggleResponse(liked=liked, likes_count=likes_count)
+
+
+@router.get("/{review_id}/likes", response_model=UserCursorPagination)
+async def get_review_likers(
+    review_id: uuid.UUID,
+    feed_service: FeedServiceDep,
+    cursor: Annotated[uuid.UUID | None, Query()] = None,
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    current_user: OptionalCurrentUserDep = None,
+):
+    current_user_id = current_user.id if current_user else None
+    return await feed_service.get_review_likers(
+        review_id=review_id,
+        current_user_id=current_user_id,
+        cursor=cursor,
+        limit=limit,
+    )
 
 
 @router.get("/{review_id}/comments", response_model=CommentPagination)

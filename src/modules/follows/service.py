@@ -87,6 +87,13 @@ class FollowService:
 
         return UserCursorPagination(users=users, next_cursor=next_cursor, has_more=has_more)
 
+    async def get_all_user_following_ids(
+        self, target_user_id: uuid.UUID | None = None
+    ) -> list[uuid.UUID]:
+        if not target_user_id:
+            return []
+        return list(await self.repo.get_all_following_ids(target_user_id=target_user_id))
+
     async def get_user_following(
         self,
         target_user: User,

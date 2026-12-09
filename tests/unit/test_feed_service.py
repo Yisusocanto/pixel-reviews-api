@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock
 from src.modules.feed.service import FeedService
 from src.modules.games.models import Game
 from src.modules.reviews.schemas import ReviewAuthor, ReviewPagination, ReviewResponse
-from src.modules.users.models import UserRole
+from src.modules.users.models import User, UserRole
 
 
 def _make_review_response(user_id: uuid.UUID, username: str) -> ReviewResponse:
@@ -41,14 +41,22 @@ def _make_review_response(user_id: uuid.UUID, username: str) -> ReviewResponse:
     )
 
 
-async def test_get_feed_enriches_follow_relationships_in_batch() -> None:
+async def test_get_feed_enriches_follow_relationships_and_preview_likers() -> None:
     viewer_id = uuid.uuid7()
     author_a = uuid.uuid7()
     author_b = uuid.uuid7()
+    liker_id = uuid.uuid7()
 
     review_a = _make_review_response(author_a, "author_a")
     review_b = _make_review_response(author_b, "author_b")
     review_self = _make_review_response(viewer_id, "viewer")
+
+    liker_user = User(
+        id=liker_id,
+        email="friend_liker@example.com",
+        username="friend_liker",
+        role=UserRole.USER,
+    )
 
     review_service = AsyncMock()
     review_service.get_all.return_value = ReviewPagination(
@@ -59,7 +67,9 @@ async def test_get_feed_enriches_follow_relationships_in_batch() -> None:
     )
     follow_service = AsyncMock()
     follow_service.get_relationships.return_value = ({author_a}, {author_b})
+    follow_service.get_all_user_following_ids.return_value = [author_a, liker_id]
     like_service = AsyncMock()
+    like_service.get_preview_likers.return_value = {review_a.id: [liker_user]}
 
     feed_service = FeedService(
         review_service=review_service,
@@ -73,16 +83,30 @@ async def test_get_feed_enriches_follow_relationships_in_batch() -> None:
         viewer_id=viewer_id,
         target_ids=[author_a, author_b],
     )
+    follow_service.get_all_user_following_ids.assert_awaited_once_with(viewer_id)
+    like_service.get_preview_likers.assert_awaited_once_with(
+        review_ids=[review_a.id, review_b.id, review_self.id],
+        priority_user_ids=[author_a, liker_id],
+        exclude_user_id=viewer_id,
+    )
     assert res.items[0].user.is_following is True
     assert res.items[0].user.follows_you is False
+    assert [u.username for u in res.items[0].preview_likers] == ["friend_liker"]
     assert res.items[1].user.is_following is False
     assert res.items[1].user.follows_you is True
+    assert res.items[1].preview_likers == []
     assert res.items[2].user.is_following is False
     assert res.items[2].user.follows_you is False
 
 
 async def test_get_feed_skips_follow_lookup_for_anonymous_viewer() -> None:
     review = _make_review_response(uuid.uuid7(), "author_a")
+    anon_liker = User(
+        id=uuid.uuid7(),
+        email="anon_liker@example.com",
+        username="anon_liker",
+        role=UserRole.USER,
+    )
     review_service = AsyncMock()
     review_service.get_all.return_value = ReviewPagination(
         items=[review],
@@ -92,6 +116,7 @@ async def test_get_feed_skips_follow_lookup_for_anonymous_viewer() -> None:
     )
     follow_service = AsyncMock()
     like_service = AsyncMock()
+    like_service.get_preview_likers.return_value = {review.id: [anon_liker]}
 
     feed_service = FeedService(
         review_service=review_service,
@@ -102,20 +127,42 @@ async def test_get_feed_skips_follow_lookup_for_anonymous_viewer() -> None:
     res = await feed_service.get_feed(page=1, limit=10, current_user_id=None)
 
     follow_service.get_relationships.assert_not_awaited()
+    follow_service.get_all_user_following_ids.assert_not_awaited()
+    like_service.get_preview_likers.assert_awaited_once_with(
+        review_ids=[review.id],
+        priority_user_ids=[],
+        exclude_user_id=None,
+    )
     assert res.items[0].user.is_following is False
     assert res.items[0].user.follows_you is False
+    assert [u.username for u in res.items[0].preview_likers] == ["anon_liker"]
 
 
-async def test_get_review_detail_enriches_and_skips_self() -> None:
+async def test_get_review_detail_and_likers_enrich_follow_status() -> None:
     viewer_id = uuid.uuid7()
     author_id = uuid.uuid7()
+    liker_a = User(
+        id=uuid.uuid7(),
+        email="liker_a@example.com",
+        username="liker_a",
+        role=UserRole.USER,
+    )
+    liker_b = User(
+        id=uuid.uuid7(),
+        email="liker_b@example.com",
+        username="liker_b",
+        role=UserRole.USER,
+    )
 
     review_other = _make_review_response(author_id, "author_other")
     review_own = _make_review_response(viewer_id, "viewer")
 
     review_service = AsyncMock()
     follow_service = AsyncMock()
+    follow_service.get_all_user_following_ids.return_value = [author_id]
     like_service = AsyncMock()
+    like_service.get_preview_likers.return_value = {review_own.id: [liker_a]}
+    like_service.get_review_likers.return_value = ([liker_a, liker_b], None, False)
 
     feed_service = FeedService(
         review_service=review_service,
@@ -145,3 +192,18 @@ async def test_get_review_detail_enriches_and_skips_self() -> None:
     follow_service.get_relationships.assert_not_awaited()
     assert detail_own.user.is_following is False
     assert detail_own.user.follows_you is False
+    assert [u.username for u in detail_own.preview_likers] == ["liker_a"]
+
+    follow_service.get_relationships.return_value = ({liker_a.id}, {liker_b.id})
+    likers_page = await feed_service.get_review_likers(
+        review_id=review_other.id,
+        current_user_id=viewer_id,
+        cursor=None,
+        limit=20,
+    )
+    assert [u.username for u in likers_page.users] == ["liker_a", "liker_b"]
+    assert likers_page.users[0].following is True
+    assert likers_page.users[0].follows_you is False
+    assert likers_page.users[1].following is False
+    assert likers_page.users[1].follows_you is True
+    assert likers_page.has_more is False

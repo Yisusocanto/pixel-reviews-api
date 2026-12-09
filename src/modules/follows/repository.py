@@ -103,6 +103,11 @@ class FollowRepository:
         result = await self.session.exec(stmt)
         return result.all()
 
+    async def get_all_following_ids(self, target_user_id: uuid.UUID) -> Sequence[uuid.UUID]:
+        stmt = select(Follow.following_id).where(Follow.follower_id == target_user_id)
+        result = await self.session.exec(stmt)
+        return result.all()
+
     async def get_following(
         self, target_user_id: uuid.UUID, cursor: uuid.UUID | None = None, limit: int = 20
     ) -> Sequence[Follow]:

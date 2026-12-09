@@ -24,6 +24,7 @@ class ReviewResponse(ReviewBase, TimestampMixin):
     user_id: uuid.UUID
     likes_count: int = 0
     liked_by_user: bool = False
+    preview_likers: list[UserResponse] = Field(default_factory=list)
     comments_count: int = 0
     moderation: ModerationInfo | None = None
 

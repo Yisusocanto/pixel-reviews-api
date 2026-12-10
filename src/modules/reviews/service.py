@@ -60,15 +60,17 @@ class ReviewService:
                 status_code=status.HTTP_400_BAD_REQUEST, detail="Content cannot be empty"
             )
 
+        review_data = data.model_dump()
         if not data.title and not data.content:
+            review_data["contains_spoilers"] = False
             review = Review(
-                **data.model_dump(),
+                **review_data,
                 moderation_status=ModerationStatus.APPROVED,
                 moderated_version=1,
             )
         else:
             review = Review(
-                **data.model_dump(),
+                **review_data,
                 moderation_status=ModerationStatus.PENDING,
                 moderation_enqueued_at=datetime.now(UTC),
             )
@@ -234,8 +236,12 @@ class ReviewService:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User not allowed")
 
         updated_fields = data.model_dump(exclude_unset=True)
+        if "contains_spoilers" in updated_fields and updated_fields["contains_spoilers"] is None:
+            updated_fields.pop("contains_spoilers")
         new_title = updated_fields.get("title", review.title)
         new_content = updated_fields.get("content", review.content)
+        if not new_title and not new_content:
+            updated_fields["contains_spoilers"] = False
 
         if new_title and not new_content:
             raise HTTPException(

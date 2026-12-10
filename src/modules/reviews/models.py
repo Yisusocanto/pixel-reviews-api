@@ -2,12 +2,13 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import ConfigDict
 from pydantic.alias_generators import to_camel
 from sqlalchemy import CheckConstraint, DateTime, String, UniqueConstraint
-from sqlmodel import Field, Relationship, SQLModel
+from sqlmodel import Field, Relationship, SQLModel, false
 
 from src.core.mixins import TimestampMixin
+from src.schemas.config_base import ConfigBase
 from src.schemas.moderation import ModerationStatus
 
 if TYPE_CHECKING:
@@ -29,6 +30,7 @@ class ReviewBase(SQLModel):
     title: str | None = None
     content: str | None = None
     score: int = Field(ge=1, le=5)
+    contains_spoilers: bool = Field(default=False, sa_column_kwargs={"server_default": false()})
     game_id: uuid.UUID = Field(foreign_key="game.id", ondelete="CASCADE")
 
 
@@ -71,7 +73,8 @@ class ReviewCreate(ReviewBase):
     pass
 
 
-class ReviewUpdate(BaseModel):
+class ReviewUpdate(ConfigBase):
     title: str | None = None
     content: str | None = None
     score: int | None = Field(ge=1, le=5, default=None)
+    contains_spoilers: bool | None = None

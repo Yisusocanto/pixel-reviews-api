@@ -1,5 +1,8 @@
 import uuid
 
+from fastapi import HTTPException, status
+
+from src.modules.feed.schemas import FeedType
 from src.modules.follows.service import FollowService
 from src.modules.likes.service import LikeService
 from src.modules.reviews.schemas import ReviewPagination, ReviewResponse
@@ -24,15 +27,35 @@ class FeedService:
         page: int,
         limit: int,
         current_user_id: uuid.UUID | None = None,
+        feed_type: FeedType = FeedType.COMMUNITY,
     ) -> ReviewPagination:
+        author_ids: list[uuid.UUID] | None = None
+        preloaded_following_ids: list[uuid.UUID] | None = None
+
+        if feed_type == FeedType.FOLLOWING:
+            if current_user_id is None:
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Authentication required for following feed",
+                )
+            following_ids = await self.follow_service.get_all_user_following_ids(
+                target_user_id=current_user_id
+            )
+            if not following_ids:
+                return ReviewPagination(items=[], page=page, total=0, total_pages=0)
+            author_ids = following_ids
+            preloaded_following_ids = following_ids
+
         pagination = await self.review_service.get_all(
             page=page,
             limit=limit,
             current_user_id=current_user_id,
+            author_ids=author_ids,
         )
         enriched_items = await self._enrich_reviews(
             reviews=pagination.items,
             current_user_id=current_user_id,
+            preloaded_following_ids=preloaded_following_ids,
         )
 
         return pagination.model_copy(update={"items": enriched_items})
@@ -127,6 +150,7 @@ class FeedService:
         self,
         reviews: list[ReviewResponse],
         current_user_id: uuid.UUID | None,
+        preloaded_following_ids: list[uuid.UUID] | None = None,
     ) -> list[ReviewResponse]:
         if not reviews:
             return reviews
@@ -143,9 +167,12 @@ class FeedService:
                     target_ids=author_ids,
                 )
 
-            all_following_ids = await self.follow_service.get_all_user_following_ids(
-                current_user_id
-            )
+            if preloaded_following_ids is not None:
+                all_following_ids = preloaded_following_ids
+            else:
+                all_following_ids = await self.follow_service.get_all_user_following_ids(
+                    current_user_id
+                )
 
         preview_likers = await self.like_service.get_preview_likers(
             review_ids=[r.id for r in reviews],

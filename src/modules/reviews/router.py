@@ -7,6 +7,7 @@ from src.modules.auth.dependencies import CurrentUserDep, OptionalCurrentUserDep
 from src.modules.comments.dependencies import CommentServiceDep
 from src.modules.comments.schemas import CommentPagination
 from src.modules.feed.dependencies import FeedServiceDep
+from src.modules.feed.schemas import FeedType
 from src.modules.likes.dependencies import LikeServiceDep
 from src.modules.likes.schema import LikeToggleResponse
 from src.modules.reviews.dependencies import ReviewServiceDep
@@ -26,9 +27,12 @@ async def get_all(
     page: Annotated[int, Query(ge=1)] = 1,
     limit: Annotated[int, Query(ge=1)] = 10,
     current_user: OptionalCurrentUserDep = None,
+    feed: Annotated[FeedType, Query()] = FeedType.COMMUNITY,
 ):
     current_user_id = current_user.id if current_user else None
-    return await feed_service.get_feed(page=page, limit=limit, current_user_id=current_user_id)
+    return await feed_service.get_feed(
+        page=page, limit=limit, current_user_id=current_user_id, feed_type=feed
+    )
 
 
 @router.post("", response_model=ReviewResponse)

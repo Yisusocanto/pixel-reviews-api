@@ -160,6 +160,7 @@ class ReviewService:
         user_id: uuid.UUID | None = None,
         game_id: uuid.UUID | None = None,
         current_user_id: uuid.UUID | None = None,
+        author_ids: list[uuid.UUID] | None = None,
     ) -> ReviewPagination:
         offset = (page - 1) * limit
         result = await self.repo.get_all(
@@ -168,6 +169,7 @@ class ReviewService:
             user_id=user_id,
             game_id=game_id,
             current_user_id=current_user_id,
+            author_ids=author_ids,
         )
         reviews = [
             self._build_review_response(
@@ -180,7 +182,10 @@ class ReviewService:
             for review, count, is_liked, comments_count in result
         ]
         total = await self.repo.count_all(
-            user_id=user_id, game_id=game_id, current_user_id=current_user_id
+            user_id=user_id,
+            game_id=game_id,
+            current_user_id=current_user_id,
+            author_ids=author_ids,
         )
         total_pages = (total - 1 + limit) // limit if total > 0 else 0
 
@@ -196,8 +201,9 @@ class ReviewService:
         user_id: uuid.UUID | None = None,
         game_id: uuid.UUID | None = None,
         current_user_id: uuid.UUID | None = None,
+        author_ids: list[uuid.UUID] | None = None,
     ) -> int:
-        total = await self.repo.count_all(user_id, game_id, current_user_id)
+        total = await self.repo.count_all(user_id, game_id, current_user_id, author_ids)
         return total
 
     async def delete(self, review_id: uuid.UUID, user_id: uuid.UUID) -> Review:

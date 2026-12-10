@@ -17,6 +17,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from src.core.settings import settings
 from src.db.database import SessionDep, engine
 from src.lib.limiter import limiter
+from src.modules.affinity.router import router as affinity_router
 from src.modules.auth.router import auth_router
 from src.modules.comment_moderation.admin_router import (
     router as admin_comment_moderation_router,
@@ -134,6 +135,7 @@ app.include_router(report_router)
 app.include_router(admin_report_router)
 app.include_router(admin_social_router)
 app.include_router(follow_router)
+app.include_router(affinity_router)
 app.include_router(notifications_router)
 
 

@@ -2,6 +2,10 @@ import uuid
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 
+import pytest
+from fastapi import HTTPException
+
+from src.modules.feed.schemas import FeedType
 from src.modules.feed.service import FeedService
 from src.modules.games.models import Game
 from src.modules.reviews.schemas import ReviewAuthor, ReviewPagination, ReviewResponse
@@ -207,3 +211,103 @@ async def test_get_review_detail_and_likers_enrich_follow_status() -> None:
     assert likers_page.users[1].following is False
     assert likers_page.users[1].follows_you is True
     assert likers_page.has_more is False
+
+
+async def test_get_feed_following_requires_authentication() -> None:
+    review_service = AsyncMock()
+    follow_service = AsyncMock()
+    like_service = AsyncMock()
+
+    feed_service = FeedService(
+        review_service=review_service,
+        follow_service=follow_service,
+        like_service=like_service,
+    )
+
+    with pytest.raises(HTTPException) as exc_info:
+        await feed_service.get_feed(
+            page=1,
+            limit=10,
+            current_user_id=None,
+            feed_type=FeedType.FOLLOWING,
+        )
+
+    assert exc_info.value.status_code == 401
+    follow_service.get_all_user_following_ids.assert_not_awaited()
+    review_service.get_all.assert_not_awaited()
+
+
+async def test_get_feed_following_returns_empty_when_not_following_anyone() -> None:
+    viewer_id = uuid.uuid7()
+    review_service = AsyncMock()
+    follow_service = AsyncMock()
+    follow_service.get_all_user_following_ids.return_value = []
+    like_service = AsyncMock()
+
+    feed_service = FeedService(
+        review_service=review_service,
+        follow_service=follow_service,
+        like_service=like_service,
+    )
+
+    res = await feed_service.get_feed(
+        page=1,
+        limit=10,
+        current_user_id=viewer_id,
+        feed_type=FeedType.FOLLOWING,
+    )
+
+    assert res.items == []
+    assert res.page == 1
+    assert res.total == 0
+    assert res.total_pages == 0
+    follow_service.get_all_user_following_ids.assert_awaited_once_with(target_user_id=viewer_id)
+    review_service.get_all.assert_not_awaited()
+    like_service.get_preview_likers.assert_not_awaited()
+
+
+async def test_get_feed_following_filters_by_followed_authors_and_reuses_following_ids() -> None:
+    viewer_id = uuid.uuid7()
+    author_a = uuid.uuid7()
+    review_a = _make_review_response(author_a, "author_a")
+
+    review_service = AsyncMock()
+    review_service.get_all.return_value = ReviewPagination(
+        items=[review_a],
+        page=1,
+        total=1,
+        total_pages=1,
+    )
+    follow_service = AsyncMock()
+    follow_service.get_all_user_following_ids.return_value = [author_a]
+    follow_service.get_relationships.return_value = ({author_a}, set())
+    like_service = AsyncMock()
+    like_service.get_preview_likers.return_value = {}
+
+    feed_service = FeedService(
+        review_service=review_service,
+        follow_service=follow_service,
+        like_service=like_service,
+    )
+
+    res = await feed_service.get_feed(
+        page=1,
+        limit=10,
+        current_user_id=viewer_id,
+        feed_type=FeedType.FOLLOWING,
+    )
+
+    follow_service.get_all_user_following_ids.assert_awaited_once_with(target_user_id=viewer_id)
+    review_service.get_all.assert_awaited_once_with(
+        page=1,
+        limit=10,
+        current_user_id=viewer_id,
+        author_ids=[author_a],
+    )
+    like_service.get_preview_likers.assert_awaited_once_with(
+        review_ids=[review_a.id],
+        priority_user_ids=[author_a],
+        exclude_user_id=viewer_id,
+    )
+    assert len(res.items) == 1
+    assert res.items[0].user.is_following is True

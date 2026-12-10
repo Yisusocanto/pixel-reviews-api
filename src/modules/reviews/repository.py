@@ -80,6 +80,7 @@ class ReviewRepository:
         user_id: uuid.UUID | None = None,
         game_id: uuid.UUID | None = None,
         current_user_id: uuid.UUID | None = None,
+        author_ids: list[uuid.UUID] | None = None,
     ) -> Sequence[tuple[Review, int, bool, int]]:
         if not current_user_id or current_user_id != user_id:
             filter_rejected = True
@@ -111,6 +112,11 @@ class ReviewRepository:
         if filter_rejected:
             stmt = stmt.where(Review.moderation_status != ModerationStatus.REJECTED)
 
+        if author_ids is not None:
+            if not author_ids:
+                return []
+            stmt = stmt.where(col(Review.user_id).in_(author_ids))
+
         result = await self.session.exec(stmt)
         return result.all()
 
@@ -119,6 +125,7 @@ class ReviewRepository:
         user_id: uuid.UUID | None = None,
         game_id: uuid.UUID | None = None,
         current_user_id: uuid.UUID | None = None,
+        author_ids: list[uuid.UUID] | None = None,
     ) -> int:
         """Returns only the number of reviews that have a title and content"""
         if not current_user_id or current_user_id != user_id:
@@ -135,6 +142,11 @@ class ReviewRepository:
 
         if filter_rejected:
             stmt = stmt.where(Review.moderation_status != ModerationStatus.REJECTED)
+
+        if author_ids is not None:
+            if not author_ids:
+                return 0
+            stmt = stmt.where(col(Review.user_id).in_(author_ids))
 
         result = await self.session.exec(stmt)
         total = result.first()

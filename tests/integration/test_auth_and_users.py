@@ -2,7 +2,28 @@ from urllib.parse import parse_qs, urlparse
 
 from httpx import AsyncClient
 
+from main import app
+from src.db.database import get_session
 from tests.conftest import FakeMailerService
+
+
+async def test_health_live_check(client: AsyncClient) -> None:
+    original_override = app.dependency_overrides.get(get_session)
+
+    async def fail_if_session_requested():
+        raise AssertionError("get_session must not be called for /health/live")
+
+    app.dependency_overrides[get_session] = fail_if_session_requested
+    try:
+        response = await client.get("/health/live")
+    finally:
+        if original_override is not None:
+            app.dependency_overrides[get_session] = original_override
+        else:
+            app.dependency_overrides.pop(get_session, None)
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
 
 
 async def test_health_check(client: AsyncClient) -> None:

@@ -2,9 +2,11 @@ import logging
 
 from aio_pika import DeliveryMode, Message
 from aio_pika.exceptions import AMQPError
+from redis.asyncio import Redis
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
 from src.services.broker.client import Broker
+from src.services.moderation_producer.pending import mark_moderation_pending
 from src.services.moderation_producer.schemas import ModerationPayload
 
 logger = logging.getLogger("moderation_producer")
@@ -15,11 +17,20 @@ class ModerationProducer:
         self,
         broker: Broker | None = None,
         exchange_name: str = "moderation",
+        redis_client: Redis | None = None,
     ) -> None:
         self.broker = broker
         self.exchange_name = exchange_name
+        self.redis_client = redis_client
 
     async def publish(self, routing_key: str, payload: ModerationPayload) -> bool:
+        await mark_moderation_pending(
+            self.redis_client,
+            payload.type,
+            payload.id,
+            payload.version,
+        )
+
         if self.broker is None:
             logger.warning(
                 "[MODERATION] Broker is not configured; skipping publish for %s %s (v%s)",

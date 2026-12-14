@@ -1,7 +1,9 @@
 import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
+from time import monotonic
 
+from redis.asyncio import Redis
 from sqlmodel import col, or_, select
 
 from src.db.database import async_session_maker
@@ -9,6 +11,10 @@ from src.modules.comments.models import Comment
 from src.modules.reviews.models import Review
 from src.services.broker.client import Broker
 from src.services.moderation_producer.client import ModerationProducer
+from src.services.moderation_producer.pending import (
+    get_pending_moderation_snapshot,
+    reconcile_empty_pending_snapshot,
+)
 from src.services.moderation_producer.schemas import ModerationPayload, ModerationType
 
 logger = logging.getLogger("sweeper")
@@ -124,6 +130,25 @@ async def sweep_stale_comments(
         return enqueued_count
 
 
+async def has_unmoderated_items() -> bool:
+    async with async_session_maker() as session:
+        review_stmt = (
+            select(Review.id)
+            .where(
+                Review.moderated_version < Review.content_version,
+                or_(col(Review.title).is_not(None), col(Review.content).is_not(None)),
+            )
+            .limit(1)
+        )
+        if (await session.exec(review_stmt)).first() is not None:
+            return True
+
+        comment_stmt = (
+            select(Comment.id).where(Comment.moderated_version < Comment.content_version).limit(1)
+        )
+        return (await session.exec(comment_stmt)).first() is not None
+
+
 async def run_sweeper_loop(
     broker: Broker,
     stale_minutes: int = 10,
@@ -132,33 +157,60 @@ async def run_sweeper_loop(
     exchange_name: str = "moderation",
     review_routing_key: str = "moderation.review.check",
     comment_routing_key: str = "moderation.comment.check",
+    redis_client: Redis | None = None,
+    fallback_interval_seconds: int = 21600,
 ) -> None:
     logger.info(
-        "[SWEEPER] Starting sweeper loop (interval=%ds, stale_minutes=%dm, batch_size=%d)",
+        "[SWEEPER] Starting sweeper loop (interval=%ds, fallback=%ds, stale_minutes=%dm, batch_size=%d)",
         interval_seconds,
+        fallback_interval_seconds,
         stale_minutes,
         batch_size,
     )
+    first_run = True
+    last_db_sweep = monotonic()
+
     while True:
         try:
-            await sweep_stale_reviews(
-                broker=broker,
-                stale_minutes=stale_minutes,
-                batch_size=batch_size,
-                exchange_name=exchange_name,
-                routing_key=review_routing_key,
-            )
-            await sweep_stale_comments(
-                broker=broker,
-                stale_minutes=stale_minutes,
-                batch_size=batch_size,
-                exchange_name=exchange_name,
-                routing_key=comment_routing_key,
-            )
+            snapshot = await get_pending_moderation_snapshot(redis_client)
+            if first_run:
+                should_sweep = True
+            elif snapshot is None:
+                should_sweep = (monotonic() - last_db_sweep) >= fallback_interval_seconds
+            else:
+                should_sweep = bool(snapshot)
+
+            if should_sweep:
+                await sweep_stale_reviews(
+                    broker=broker,
+                    stale_minutes=stale_minutes,
+                    batch_size=batch_size,
+                    exchange_name=exchange_name,
+                    routing_key=review_routing_key,
+                )
+                await sweep_stale_comments(
+                    broker=broker,
+                    stale_minutes=stale_minutes,
+                    batch_size=batch_size,
+                    exchange_name=exchange_name,
+                    routing_key=comment_routing_key,
+                )
+                last_db_sweep = monotonic()
+                first_run = False
+
+                if snapshot and not await has_unmoderated_items():
+                    await reconcile_empty_pending_snapshot(redis_client, snapshot)
+            else:
+                logger.debug("[SWEEPER] No pending moderation items; skipping database sweep")
+
+            await asyncio.sleep(interval_seconds)
         except asyncio.CancelledError:
             logger.info("[SWEEPER] Sweeper task cancelled; shutting down loop cleanly")
             break
         except Exception as exc:  # noqa: BLE001
             logger.error("[SWEEPER] Error in sweeper run: %s", exc)
-
-        await asyncio.sleep(interval_seconds)
+            try:
+                await asyncio.sleep(interval_seconds)
+            except asyncio.CancelledError:
+                logger.info("[SWEEPER] Sweeper task cancelled; shutting down loop cleanly")
+                break

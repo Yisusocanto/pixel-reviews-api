@@ -61,6 +61,13 @@ async def lifespan(app: FastAPI):
     except (AMQPError, OSError, TimeoutError) as exc:
         logger.warning("[BROKER] Could not initialize topology on startup: %s", exc)
 
+    redis_client = Redis.from_url(
+        settings.REDIS_URL,
+        decode_responses=True,
+        health_check_interval=30,
+        socket_keepalive=True,
+        retry_on_timeout=True,
+    )
     sweeper_task = asyncio.create_task(
         run_sweeper_loop(
             broker=broker,
@@ -70,26 +77,20 @@ async def lifespan(app: FastAPI):
             exchange_name="moderation",
             review_routing_key="moderation.review.check",
             comment_routing_key="moderation.comment.check",
+            redis_client=redis_client,
+            fallback_interval_seconds=settings.MODERATION_SWEEPER_FALLBACK_INTERVAL_SECONDS,
         )
-    )
-
-    redis_client = Redis.from_url(
-        settings.REDIS_URL,
-        decode_responses=True,
-        health_check_interval=30,
-        socket_keepalive=True,
-        retry_on_timeout=True,
     )
     async with httpx.AsyncClient(timeout=10.0) as http_client:
         app.state.http_client = http_client
         app.state.redis = redis_client
         app.state.broker = broker
         yield
-    await redis_client.aclose()
-    await engine.dispose()
     sweeper_task.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await sweeper_task
+    await redis_client.aclose()
+    await engine.dispose()
     try:
         await broker.close()
     except (AMQPError, OSError, TimeoutError) as exc:
@@ -137,6 +138,11 @@ app.include_router(admin_social_router)
 app.include_router(follow_router)
 app.include_router(affinity_router)
 app.include_router(notifications_router)
+
+
+@app.get("/health/live", tags=["Health"])
+async def liveness_check():
+    return {"status": "ok"}
 
 
 @app.get("/health", tags=["Health"])

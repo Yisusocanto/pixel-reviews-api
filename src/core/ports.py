@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from typing import Any, Protocol
 
 from src.schemas.ai import SynthesizedAudio, TranslatedGameCopy
@@ -71,3 +72,12 @@ class GameTranslatorPort(Protocol):
         description: str,
         storyline: str | None = None,
     ) -> TranslatedGameCopy: ...
+
+
+class TaskSchedulerPort(Protocol):
+    def schedule(
+        self,
+        func: Callable[..., Any],
+        *args: Any,
+        **kwargs: Any,
+    ) -> None: ...

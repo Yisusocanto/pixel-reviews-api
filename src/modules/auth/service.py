@@ -1,6 +1,5 @@
+import asyncio
 import uuid
-
-from starlette.concurrency import run_in_threadpool
 
 from src.core.exceptions import UnauthorizedError
 from src.lib.password_handler import check_password
@@ -57,7 +56,7 @@ class AuthService:
         return self._issue_tokens(user)
 
     async def login_with_google(self, id_token: str) -> AuthResponse:
-        payload = await run_in_threadpool(verify_google_id_token, id_token)
+        payload = await asyncio.to_thread(verify_google_id_token, id_token)
         google_id: str = payload["sub"]
         email: str = payload["email"]
         name: str | None = payload.get("name")

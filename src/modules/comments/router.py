@@ -1,6 +1,6 @@
 import uuid
 
-from fastapi import APIRouter, BackgroundTasks
+from fastapi import APIRouter
 
 from src.modules.auth.dependencies import CurrentUserDep
 from src.modules.comments.dependencies import CommentServiceDep
@@ -18,9 +18,8 @@ async def create(
     service: CommentServiceDep,
     data: CommentCreate,
     user: CurrentUserDep,
-    bg_tasks: BackgroundTasks,
 ):
-    return await service.create(data, user.id, bg_tasks)
+    return await service.create(data, user.id)
 
 
 @router.patch("/{comment_id}", response_model=CommentResponse)
@@ -29,9 +28,8 @@ async def update(
     comment_id: uuid.UUID,
     new_data: CommentUpdate,
     user: CurrentUserDep,
-    bg_tasks: BackgroundTasks,
 ):
-    return await service.update(comment_id, user.id, new_data, bg_tasks)
+    return await service.update(comment_id, user.id, new_data)
 
 
 @router.post("/{comment_id}/appeal", response_model=CommentResponse)

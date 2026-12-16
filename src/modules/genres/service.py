@@ -1,5 +1,4 @@
-from fastapi import HTTPException, status
-
+from src.core.exceptions import NotFoundError
 from src.modules.genres.models import Genre, GenreCreate
 from src.modules.genres.repository import GenreRepository
 from src.modules.genres.schemas import GenreGamesPagination
@@ -25,10 +24,7 @@ class GenreService:
     ) -> GenreGamesPagination:
         genre = await self.repo.get_by_slug(genre_slug)
         if not genre:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Genre not found",
-            )
+            raise NotFoundError("Genre not found.")
         offset = (page - 1) * limit
         games = await self.repo.list_games_by_genre(genre.id, offset=offset, limit=limit)
         total = await self.repo.count_games_by_genre(genre.id)

@@ -5,9 +5,9 @@ import re
 import uuid
 from typing import Any
 
-from fastapi import HTTPException, status
 from sqlalchemy import inspect as sa_inspect
 
+from src.core.exceptions import NotFoundError
 from src.core.settings import settings
 from src.modules.games.models import Game
 from src.modules.social_studio.repository import SocialStudioRepository
@@ -369,10 +369,8 @@ class SocialStudioService:
         if data.review_id:
             review = await self.repo.get_review_by_id(data.review_id)
             if not review or not review.game:
-                raise HTTPException(
-                    status_code=status.HTTP_404_NOT_FOUND,
-                    detail="Target review not found",
-                )
+                raise NotFoundError("Target review not found.")
+
             game = review.game
             return {
                 "mode": "single_review_spotlight",
@@ -388,10 +386,8 @@ class SocialStudioService:
         if data.game_slug:
             row = await self.repo.get_game_by_slug_with_stats(data.game_slug)
             if not row:
-                raise HTTPException(
-                    status_code=status.HTTP_404_NOT_FOUND,
-                    detail="Target game not found",
-                )
+                raise NotFoundError("Target game not found.")
+
             game, avg_score, reviews_count = row
             return {
                 "mode": "single_game_deep_dive",
@@ -404,9 +400,8 @@ class SocialStudioService:
 
         candidates = await self.list_candidates(angle=data.angle, limit=5)
         if not candidates.items:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="No games or reviews available in the database to generate content",
+            raise NotFoundError(
+                "No games or reviews available in the database to generate content."
             )
 
         enriched_items: list[dict[str, Any]] = []

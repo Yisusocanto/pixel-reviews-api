@@ -7,6 +7,7 @@ import httpx
 from aio_pika.exceptions import AMQPError
 from fastapi import FastAPI, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 from slowapi import _rate_limit_exceeded_handler
@@ -14,6 +15,20 @@ from slowapi.errors import RateLimitExceeded
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from src.core.exceptions import (
+    AppError,
+    BadGatewayError,
+    BusinessRuleError,
+    ConflictError,
+    DatabaseError,
+    ExternalServiceError,
+    ForbiddenError,
+    GatewayTimeoutError,
+    NotFoundError,
+    RateLimitError,
+    ServiceUnavailableError,
+    UnauthorizedError,
+)
 from src.core.settings import settings
 from src.db.database import SessionDep, engine
 from src.lib.limiter import limiter
@@ -51,6 +66,20 @@ logging.basicConfig(
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
 logger = logging.getLogger("main")
+
+EXCEPTION_STATUS_MAP = {
+    NotFoundError: status.HTTP_404_NOT_FOUND,
+    ConflictError: status.HTTP_409_CONFLICT,
+    BusinessRuleError: status.HTTP_400_BAD_REQUEST,
+    ForbiddenError: status.HTTP_403_FORBIDDEN,
+    UnauthorizedError: status.HTTP_401_UNAUTHORIZED,
+    ExternalServiceError: status.HTTP_502_BAD_GATEWAY,
+    DatabaseError: status.HTTP_500_INTERNAL_SERVER_ERROR,
+    ServiceUnavailableError: status.HTTP_503_SERVICE_UNAVAILABLE,
+    RateLimitError: status.HTTP_429_TOO_MANY_REQUESTS,
+    GatewayTimeoutError: status.HTTP_504_GATEWAY_TIMEOUT,
+    BadGatewayError: status.HTTP_502_BAD_GATEWAY,
+}
 
 
 @asynccontextmanager
@@ -110,6 +139,24 @@ app = FastAPI(
 app.state.limiter = limiter
 
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+
+@app.exception_handler(AppError)
+async def app_error_handler(request: Request, exc: AppError):
+    exc_status_code = next(
+        (EXCEPTION_STATUS_MAP[cls] for cls in type(exc).__mro__ if cls in EXCEPTION_STATUS_MAP),
+        status.HTTP_500_INTERNAL_SERVER_ERROR,
+    )
+
+    if isinstance(exc, UnauthorizedError):
+        return JSONResponse(
+            status_code=exc_status_code,
+            content={"detail": exc.message},
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    return JSONResponse(status_code=exc_status_code, content={"detail": exc.message})
+
 
 app.add_middleware(
     CORSMiddleware,

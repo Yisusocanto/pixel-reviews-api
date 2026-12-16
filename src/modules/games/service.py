@@ -1,7 +1,6 @@
 import uuid
 
-from fastapi import HTTPException, status
-
+from src.core.exceptions import ExternalServiceError, NotFoundError
 from src.modules.developers.service import DeveloperService
 from src.modules.games.models import Game, GameCreate
 from src.modules.games.repository import GameRepository
@@ -38,10 +37,7 @@ class GameService:
     ) -> GameSearchPagination:
         games = await self.igdb_client.search_games(game_title=game_title, page=page, limit=limit)
         if games is None:
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail="Error fetching games from external service",
-            )
+            raise ExternalServiceError("Error fetching games from external service.")
 
         return games
 
@@ -52,7 +48,7 @@ class GameService:
 
         api_game = await self.igdb_client.get_game_details(game_slug)
         if not api_game:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Game not found")
+            raise NotFoundError("Game not found.")
 
         game = await self.repo.get_by_slug(api_game.slug)
         if not game:
@@ -114,6 +110,6 @@ class GameService:
     async def get_by_id(self, game_id: uuid.UUID) -> Game:
         game = await self.repo.get_by_id(game_id)
         if not game:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Game not found")
+            raise NotFoundError("Game not found.")
 
         return game

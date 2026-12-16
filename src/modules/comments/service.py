@@ -2,8 +2,9 @@ import logging
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import BackgroundTasks, HTTPException, status
+from fastapi import BackgroundTasks
 
+from src.core.exceptions import BusinessRuleError, ForbiddenError, NotFoundError
 from src.modules.comment_moderation.models import CommentModeration
 from src.modules.comments.models import Comment, CommentCreate, CommentUpdate
 from src.modules.comments.repository import CommentRepository
@@ -33,9 +34,7 @@ class CommentService:
         await self.review_service.get_by_id(data.review_id)
 
         if not data.content or not data.content.strip():
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST, detail="Content cannot be empty"
-            )
+            raise BusinessRuleError("Content cannot be empty")
 
         comment = Comment(
             **data.model_dump(),
@@ -66,7 +65,7 @@ class CommentService:
     async def get_by_id(self, comment_id: uuid.UUID) -> Comment:
         comment = await self.repo.get_by_id(comment_id)
         if not comment:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Comment not found")
+            raise NotFoundError("Comment not found.")
         return comment
 
     async def get_all(
@@ -106,15 +105,13 @@ class CommentService:
     ) -> CommentResponse:
         comment = await self.get_by_id(comment_id)
         if comment.user_id != user_id:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User not allowed")
+            raise ForbiddenError("User not allowed.")
 
         updated_data = new_data.model_dump(exclude_unset=True)
         new_content = updated_data.get("content", comment.content)
 
         if "content" in updated_data and (not new_content or not new_content.strip()):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST, detail="Content cannot be empty"
-            )
+            raise BusinessRuleError("Content cannot be empty.")
 
         if new_content != comment.content:
             comment.content_version += 1
@@ -157,14 +154,11 @@ class CommentService:
     async def appeal(self, comment_id: uuid.UUID, user_id: uuid.UUID) -> CommentResponse:
         comment = await self.get_by_id(comment_id)
         if comment.user_id != user_id:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User not allowed")
+            raise ForbiddenError("User not allowed.")
 
         moderation_info = self._get_moderation_info(comment, user_id)
         if not moderation_info or not moderation_info["can_appeal"]:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="This comment cannot be appealed.",
-            )
+            raise BusinessRuleError("This comment cannot be appealed.")
 
         comment.moderation_status = ModerationStatus.NEEDS_REVIEW
         appeal_record = CommentModeration(
@@ -187,7 +181,7 @@ class CommentService:
     async def delete(self, comment_id: uuid.UUID, user_id: uuid.UUID) -> Comment:
         comment = await self.get_by_id(comment_id)
         if comment.user_id != user_id:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User not allowed")
+            raise ForbiddenError("User not allowed.")
 
         return await self.repo.delete(comment)
 

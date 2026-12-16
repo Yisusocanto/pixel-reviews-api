@@ -1,5 +1,4 @@
-from fastapi import HTTPException, status
-
+from src.core.exceptions import NotFoundError
 from src.modules.platforms.models import Platform, PlatformCreate
 from src.modules.platforms.repository import PlatformRepository
 from src.modules.platforms.schemas import PlatformGamesPagination
@@ -25,10 +24,7 @@ class PlatformService:
     ) -> PlatformGamesPagination:
         platform = await self.repo.get_by_slug(platform_slug)
         if not platform:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Platform not found",
-            )
+            raise NotFoundError("Platform not found.")
         offset = (page - 1) * limit
         games = await self.repo.list_games_by_platform(platform.id, offset=offset, limit=limit)
         total = await self.repo.count_games_by_platform(platform.id)

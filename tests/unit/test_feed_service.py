@@ -3,8 +3,8 @@ from datetime import UTC, datetime
 from unittest.mock import AsyncMock
 
 import pytest
-from fastapi import HTTPException
 
+from src.core.exceptions import UnauthorizedError
 from src.modules.feed.schemas import FeedType
 from src.modules.feed.service import FeedService
 from src.modules.games.models import Game
@@ -224,15 +224,13 @@ async def test_get_feed_following_requires_authentication() -> None:
         like_service=like_service,
     )
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(UnauthorizedError):
         await feed_service.get_feed(
             page=1,
             limit=10,
             current_user_id=None,
             feed_type=FeedType.FOLLOWING,
         )
-
-    assert exc_info.value.status_code == 401
     follow_service.get_all_user_following_ids.assert_not_awaited()
     review_service.get_all.assert_not_awaited()
 

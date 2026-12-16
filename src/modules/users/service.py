@@ -6,9 +6,16 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlencode
 
-from fastapi import BackgroundTasks, HTTPException, status
-from sqlalchemy.exc import SQLAlchemyError
+from fastapi import BackgroundTasks
 
+from src.core.exceptions import (
+    BusinessRuleError,
+    ConflictError,
+    DatabaseError,
+    ExternalServiceError,
+    NotFoundError,
+    UnauthorizedError,
+)
 from src.core.settings import settings
 from src.lib.password_handler import check_password, hash_password
 from src.modules.password_reset_tokens.models import PasswordResetTokenCreate
@@ -49,17 +56,11 @@ class UserService:
     async def create(self, data: UserCreate) -> User:
         existing_username = await self.repo.get_by_username(data.username)
         if existing_username:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="User with that username already exists.",
-            )
+            raise ConflictError("User with that username already exists.")
 
         existing_email = await self.repo.get_by_email(data.email)
         if existing_email:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="User with that email already exists.",
-            )
+            raise ConflictError("User with that email already exists.")
 
         hashed_password = await hash_password(data.password)
         new_user = User(
@@ -74,7 +75,7 @@ class UserService:
     async def delete_permanently(self, user_id: uuid.UUID) -> User:
         user = await self.repo.get_user(user_id)
         if not user:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+            raise NotFoundError("User not found.")
 
         await self.repo.delete_permanently(user)
         return user
@@ -106,17 +107,12 @@ class UserService:
     async def update(self, data: UserUpdate, user_id: uuid.UUID) -> User:
         user = await self.repo.get_user(user_id)
         if not user:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-            )
+            raise NotFoundError("User not found.")
 
         if data.username:
             already_in_use = await self.repo.get_by_username(data.username)
             if already_in_use:
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail="Username already in use. choose another",
-                )
+                raise ConflictError("Username already in use. choose another.")
 
         updated_fields = data.model_dump(exclude_unset=True)
         user.sqlmodel_update(updated_fields)
@@ -125,15 +121,10 @@ class UserService:
 
     async def update_password(self, user: User, old_password: str, new_password: str) -> User:
         if not await check_password(old_password, user.hashed_password or ""):
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED, detail="Old password incorrect"
-            )
+            raise UnauthorizedError("Old password incorrect.")
 
         if len(new_password) < 4 or len(new_password) > 50:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Too short or too long password (4 - 50 characters)",
-            )
+            raise BusinessRuleError("Too short or too long password (4 - 50 characters).")
 
         new_hashed_password = await hash_password(new_password)
         updated_user = await self.repo.update_password(user, new_hashed_password)
@@ -164,10 +155,8 @@ class UserService:
     async def get_user(self, username: str) -> User:
         user = await self.repo.get_by_username(username)
         if not user:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="User not found.",
-            )
+            raise NotFoundError("User not found.")
+
         return user
 
     async def get_user_reviews(
@@ -188,16 +177,10 @@ class UserService:
     ) -> User:
         extension = PHOTO_EXTENSIONS.get(content_type or "")
         if extension is None:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="File type not supported.",
-            )
+            raise BusinessRuleError("File type not supported.")
 
         if not content or len(content) > MAX_PROFILE_PHOTO_BYTES:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="File is empty or exceeds the size limit.",
-            )
+            raise BusinessRuleError("File is empty or exceeds the size limit.")
 
         old_key = user.profile_photo_key
         new_key = f"profile/{uuid.uuid7()}{extension}"
@@ -207,14 +190,11 @@ class UserService:
                 new_key, content, content_type or "", cache_control=IMMUTABLE_CACHE_CONTROL
             )
         except StorageError:
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail="Failed to upload profile photo.",
-            )
+            raise ExternalServiceError("Failed to upload profile photo.")
 
         try:
             updated_user = await self.repo.set_profile_photo_key(user, new_key)
-        except SQLAlchemyError:
+        except DatabaseError:
             logger.exception("[USERS] DB update failed for user %s, removing %s", user.id, new_key)
             await self._delete_photo_quietly(new_key)
             raise
@@ -256,9 +236,7 @@ class UserService:
         return response
 
     async def reset_password(self, token: str, new_password: str):
-        exception = HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="The link is invalid or has expired"
-        )
+        exception = BusinessRuleError("The link is invalid or has expired.")
 
         hashed_token = hashlib.sha256(token.encode()).hexdigest()
 

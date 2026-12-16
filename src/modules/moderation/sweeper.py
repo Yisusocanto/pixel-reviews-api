@@ -9,13 +9,13 @@ from sqlmodel import col, or_, select
 from src.db.database import async_session_maker
 from src.modules.comments.models import Comment
 from src.modules.reviews.models import Review
+from src.schemas.moderation import ModerationPayload, ModerationType
 from src.services.broker.client import Broker
-from src.services.moderation_producer.client import ModerationProducer
+from src.services.moderation_producer.client import RabbitMQModerationProducer
 from src.services.moderation_producer.pending import (
     get_pending_moderation_snapshot,
     reconcile_empty_pending_snapshot,
 )
-from src.services.moderation_producer.schemas import ModerationPayload, ModerationType
 
 logger = logging.getLogger("sweeper")
 
@@ -28,7 +28,7 @@ async def sweep_stale_reviews(
     routing_key: str = "moderation.review.check",
 ) -> int:
     cutoff = datetime.now(UTC) - timedelta(minutes=stale_minutes)
-    producer = ModerationProducer(broker=broker, exchange_name=exchange_name)
+    producer = RabbitMQModerationProducer(broker=broker, exchange_name=exchange_name)
 
     async with async_session_maker() as session:
         stmt = (
@@ -84,7 +84,7 @@ async def sweep_stale_comments(
     routing_key: str = "moderation.comment.check",
 ) -> int:
     cutoff = datetime.now(UTC) - timedelta(minutes=stale_minutes)
-    producer = ModerationProducer(broker=broker, exchange_name=exchange_name)
+    producer = RabbitMQModerationProducer(broker=broker, exchange_name=exchange_name)
 
     async with async_session_maker() as session:
         stmt = (

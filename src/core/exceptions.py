@@ -46,3 +46,11 @@ class GatewayTimeoutError(ExternalServiceError):
 
 class BadGatewayError(ExternalServiceError):
     pass
+
+
+class StorageError(ExternalServiceError):
+    pass
+
+
+class MailerError(ExternalServiceError):
+    pass

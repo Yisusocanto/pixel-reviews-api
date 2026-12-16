@@ -9,8 +9,8 @@ from src.modules.games.schemas import GamePagination, GameResponse, GameStats
 from src.modules.games.translation import translate_and_persist_game_es
 from src.modules.reviews.dependencies import ReviewServiceDep
 from src.modules.reviews.schemas import ReviewPagination
-from src.schemas.igdb_responses import GameSearchPagination
-from src.services.gemini.dependencies import GeminiServiceDep
+from src.schemas.game_catalog import GameSearchPagination
+from src.services.ai.dependencies import GameTranslatorDep
 
 router = APIRouter(prefix="/games", tags=["Games"])
 
@@ -40,7 +40,7 @@ async def game_details(
     request: Request,
     bg_tasks: BackgroundTasks,
     service: GameServiceDep,
-    gemini: GeminiServiceDep,
+    translator: GameTranslatorDep,
     lang: Annotated[str, Query()] = "en",
 ):
     game = await service.get_game_detail(game_slug)
@@ -48,10 +48,10 @@ async def game_details(
         lang.lower() == "es"
         and not game.description_es
         and game.description.strip()
-        and gemini.api_key
+        and translator.is_configured
     ):
         redis_client = getattr(request.app.state, "redis", None)
-        bg_tasks.add_task(translate_and_persist_game_es, game.id, gemini, redis_client)
+        bg_tasks.add_task(translate_and_persist_game_es, game.id, translator, redis_client)
     return game
 
 

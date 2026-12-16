@@ -14,6 +14,7 @@ from src.core.exceptions import (
     ServiceUnavailableError,
 )
 from src.core.settings import settings
+from src.schemas.ai import SynthesizedAudio, TranslatedGameCopy
 
 logger = logging.getLogger("gemini_service")
 
@@ -67,7 +68,7 @@ def pcm_to_wav_bytes(
     return wav_io.getvalue()
 
 
-class GeminiService:
+class GeminiAiService:
     def __init__(
         self,
         api_key: str,
@@ -83,6 +84,10 @@ class GeminiService:
         self.tts_model = tts_model
         self.default_voice = default_voice
         self.translation_model = translation_model
+
+    @property
+    def is_configured(self) -> bool:
+        return bool(self.api_key)
 
     def _ensure_configured(self) -> None:
         if not self.api_key:
@@ -203,7 +208,7 @@ class GeminiService:
         narration_text: str,
         voice_direction: str,
         voice_name: str | None = None,
-    ) -> tuple[bytes, float]:
+    ) -> SynthesizedAudio:
         self._ensure_configured()
         selected_voice = voice_name or self.default_voice
         models = _build_candidate_models(self.tts_model, TTS_MODEL_FALLBACKS)
@@ -232,7 +237,6 @@ class GeminiService:
         }
 
         body, used_model = await self._post_with_fallback(models, payload, timeout=90.0)
-        self.tts_model = used_model
         logger.info("[GEMINI] Synthesized studio TTS via %s (%s)", used_model, selected_voice)
         try:
             inline_data = body["candidates"][0]["content"]["parts"][0]["inlineData"]
@@ -243,16 +247,21 @@ class GeminiService:
 
         wav_bytes = pcm_to_wav_bytes(pcm_bytes, sample_rate=24000, channels=1, bit_depth=16)
         duration_seconds = round(len(pcm_bytes) / (24000 * 2), 2)
-        return wav_bytes, duration_seconds
+        return SynthesizedAudio(
+            wav_bytes=wav_bytes,
+            duration_seconds=duration_seconds,
+            voice_name=selected_voice,
+            model_used=used_model,
+        )
 
     async def translate_game_copy_to_spanish(
         self,
         title: str,
         description: str,
         storyline: str | None = None,
-    ) -> dict[str, str | None]:
+    ) -> TranslatedGameCopy:
         if not self.api_key or (not description.strip() and not (storyline or "").strip()):
-            return {"description_es": None, "storyline_es": None}
+            return TranslatedGameCopy()
 
         schema: dict[str, Any] = {
             "type": "OBJECT",
@@ -282,14 +291,14 @@ class GeminiService:
             temperature=0.25,
             fallbacks=TRANSLATION_MODEL_FALLBACKS,
         )
-        return {
-            "description_es": result.get("description_es") or None,
-            "storyline_es": result.get("storyline_es") or None,
-        }
+        return TranslatedGameCopy(
+            description_es=result.get("description_es") or None,
+            storyline_es=result.get("storyline_es") or None,
+        )
 
 
-def build_default_gemini_service() -> GeminiService:
-    return GeminiService(
+def build_default_ai_service() -> GeminiAiService:
+    return GeminiAiService(
         api_key=settings.GEMINI_API_KEY,
         base_url=settings.GEMINI_API_URL,
         creative_model=settings.GEMINI_CREATIVE_MODEL,

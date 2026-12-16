@@ -15,8 +15,8 @@ from src.modules.auth.security import (
     create_token,
     decode_token,
 )
-from src.services.cache.client import CacheService
-from src.services.igdb.client import IgdbService
+from src.services.cache.client import RedisCacheService
+from src.services.game_catalog.igdb_client import IgdbGameCatalogService
 
 
 class InMemoryRedisFake:
@@ -87,7 +87,7 @@ def test_jwt_rejects_expired_token() -> None:
 
 async def test_cache_service_resilience_on_redis_failure() -> None:
     failing_redis = InMemoryRedisFake(should_fail=True)
-    cache = CacheService(redis_client=failing_redis)
+    cache = RedisCacheService(redis_client=failing_redis)
 
     await cache.set("test:key", "value", ttl_seconds=60)
     result = await cache.get("test:key")
@@ -99,8 +99,8 @@ async def test_cache_service_resilience_on_redis_failure() -> None:
 async def test_igdb_search_uses_redis_cache_and_oauth_token(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(IgdbService, "_memory_token", None)
-    monkeypatch.setattr(IgdbService, "_memory_token_expires_at", 0.0)
+    monkeypatch.setattr(IgdbGameCatalogService, "_memory_token", None)
+    monkeypatch.setattr(IgdbGameCatalogService, "_memory_token_expires_at", 0.0)
     oauth_calls = 0
     games_calls = 0
 
@@ -129,10 +129,10 @@ async def test_igdb_search_uses_redis_cache_and_oauth_token(
 
     transport = httpx.MockTransport(mock_handler)
     fake_redis = InMemoryRedisFake()
-    cache = CacheService(redis_client=fake_redis)
+    cache = RedisCacheService(redis_client=fake_redis)
 
     async with httpx.AsyncClient(transport=transport) as http_client:
-        service = IgdbService(
+        service = IgdbGameCatalogService(
             api_url="https://api.igdb.com/v4",
             auth_url="https://id.twitch.tv/oauth2/token",
             client_id="fake_client",
@@ -160,8 +160,8 @@ async def test_igdb_search_uses_redis_cache_and_oauth_token(
 async def test_igdb_get_game_details_parses_enriched_fields(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(IgdbService, "_memory_token", None)
-    monkeypatch.setattr(IgdbService, "_memory_token_expires_at", 0.0)
+    monkeypatch.setattr(IgdbGameCatalogService, "_memory_token", None)
+    monkeypatch.setattr(IgdbGameCatalogService, "_memory_token_expires_at", 0.0)
 
     def mock_handler(request: httpx.Request) -> httpx.Response:
         if "oauth2/token" in str(request.url):
@@ -215,10 +215,10 @@ async def test_igdb_get_game_details_parses_enriched_fields(
 
     transport = httpx.MockTransport(mock_handler)
     fake_redis = InMemoryRedisFake()
-    cache = CacheService(redis_client=fake_redis)
+    cache = RedisCacheService(redis_client=fake_redis)
 
     async with httpx.AsyncClient(transport=transport) as http_client:
-        service = IgdbService(
+        service = IgdbGameCatalogService(
             api_url="https://api.igdb.com/v4",
             auth_url="https://id.twitch.tv/oauth2/token",
             client_id="fake_client",
@@ -229,7 +229,7 @@ async def test_igdb_get_game_details_parses_enriched_fields(
         detail = await service.get_game_details("elden-ring")
 
     assert detail is not None
-    assert detail.igdb_id == 119133
+    assert detail.external_id == 119133
     assert detail.storyline == "The Elden Ring was shattered."
     assert detail.critic_score == 97
     assert detail.critic_score_count == 10

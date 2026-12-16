@@ -6,7 +6,7 @@ from redis.exceptions import RedisError
 logger = logging.getLogger("cache_service")
 
 
-class CacheService:
+class RedisCacheService:
     def __init__(self, redis_client: Redis | None = None) -> None:
         self.redis = redis_client
 

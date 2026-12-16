@@ -5,14 +5,14 @@ from aio_pika.exceptions import AMQPError
 from redis.asyncio import Redis
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
+from src.schemas.moderation import ModerationPayload
 from src.services.broker.client import Broker
 from src.services.moderation_producer.pending import mark_moderation_pending
-from src.services.moderation_producer.schemas import ModerationPayload
 
 logger = logging.getLogger("moderation_producer")
 
 
-class ModerationProducer:
+class RabbitMQModerationProducer:
     def __init__(
         self,
         broker: Broker | None = None,

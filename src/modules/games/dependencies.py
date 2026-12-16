@@ -10,7 +10,7 @@ from src.modules.genres.dependencies import GenreServiceDep
 from src.modules.platforms.dependencies import PlatformServiceDep
 from src.modules.publisher.dependencies import PublisherServiceDep
 from src.modules.stores.dependencies import StoreServiceDep
-from src.services.igdb.dependencies import IgdbServiceDep
+from src.services.game_catalog.dependencies import GameCatalogDep
 
 
 def get_game_repository(session: SessionDep) -> GameRepository:
@@ -27,7 +27,7 @@ def get_game_service(
     store_service: StoreServiceDep,
     genre_service: GenreServiceDep,
     platform_service: PlatformServiceDep,
-    igdb_service: IgdbServiceDep,
+    game_catalog_service: GameCatalogDep,
 ) -> GameService:
     return GameService(
         repo=repo,
@@ -36,7 +36,7 @@ def get_game_service(
         store_service=store_service,
         genre_service=genre_service,
         platform_service=platform_service,
-        igdb_service=igdb_service,
+        game_catalog_service=game_catalog_service,
     )
 
 

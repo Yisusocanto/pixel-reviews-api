@@ -7,7 +7,8 @@ from typing import Any
 
 from sqlalchemy import inspect as sa_inspect
 
-from src.core.exceptions import NotFoundError
+from src.core.exceptions import NotFoundError, StorageError
+from src.core.ports import AiStudioPort, StoragePort
 from src.core.settings import settings
 from src.modules.games.models import Game
 from src.modules.social_studio.repository import SocialStudioRepository
@@ -25,8 +26,6 @@ from src.modules.social_studio.schemas import (
     StudioTtsResponse,
     VideoScene,
 )
-from src.services.gemini.client import GeminiService
-from src.services.storage.client import StorageError, StorageService
 
 logger = logging.getLogger("social_studio_service")
 
@@ -127,11 +126,11 @@ class SocialStudioService:
     def __init__(
         self,
         repo: SocialStudioRepository,
-        gemini: GeminiService,
-        storage: StorageService,
+        ai: AiStudioPort,
+        storage: StoragePort,
     ) -> None:
         self.repo = repo
-        self.gemini = gemini
+        self.ai = ai
         self.storage = storage
 
     async def list_candidates(
@@ -285,7 +284,7 @@ class SocialStudioService:
             f"{json.dumps(context_payload, ensure_ascii=False, indent=2)}"
         )
 
-        raw = await self.gemini.generate_structured_json(
+        raw = await self.ai.generate_structured_json(
             prompt=user_prompt,
             system_instruction=system_instruction,
             response_schema=SOCIAL_PACK_JSON_SCHEMA,
@@ -336,20 +335,21 @@ class SocialStudioService:
         )
 
     async def synthesize_voiceover(self, data: StudioTtsRequest) -> StudioTtsResponse:
-        selected_voice = data.voice_name or self.gemini.default_voice
-        wav_bytes, duration_seconds = await self.gemini.generate_studio_tts(
+        tts_result = await self.ai.generate_studio_tts(
             narration_text=data.narration,
             voice_direction=data.voice_direction,
-            voice_name=selected_voice,
+            voice_name=data.voice_name,
         )
 
-        encoded_b64 = base64.b64encode(wav_bytes).decode("ascii")
+        encoded_b64 = base64.b64encode(tts_result.wav_bytes).decode("ascii")
         audio_data_url = f"data:audio/wav;base64,{encoded_b64}"
 
         public_audio_url: str | None = None
         object_key = f"social-studio/tts/{uuid.uuid7()}.wav"
         try:
-            await self.storage.upload(object_key, wav_bytes, "audio/wav", "public, max-age=86400")
+            await self.storage.upload(
+                object_key, tts_result.wav_bytes, "audio/wav", "public, max-age=86400"
+            )
             if settings.CF_PUBLIC_URL:
                 public_audio_url = f"{settings.CF_PUBLIC_URL.rstrip('/')}/{object_key}"
         except StorageError:
@@ -360,9 +360,9 @@ class SocialStudioService:
         return StudioTtsResponse(
             audio_url=public_audio_url,
             audio_data_url=audio_data_url,
-            duration_seconds=duration_seconds,
-            voice_name=selected_voice,
-            model=self.gemini.tts_model,
+            duration_seconds=tts_result.duration_seconds,
+            voice_name=tts_result.voice_name,
+            model=tts_result.model_used,
         )
 
     async def _build_factual_context(self, data: SocialGenerateRequest) -> dict[str, Any]:

@@ -7,17 +7,18 @@ from urllib.parse import urlparse
 
 import httpx
 
+from src.core.ports import CachePort
 from src.modules.developers.models import DeveloperCreate
 from src.modules.genres.models import GenreCreate
 from src.modules.platforms.models import PlatformCreate
 from src.modules.publisher.models import PublisherCreate
 from src.modules.stores.models import StoreCreate
-from src.schemas.igdb_responses import (
-    GameDetailIgdbResponse,
-    GameSearchIgdbResponse,
+from src.schemas.game_catalog import (
+    CatalogGameDetail,
+    CatalogGameSummary,
     GameSearchPagination,
 )
-from src.services.cache.client import CacheService
+from src.services.cache.client import RedisCacheService
 
 logger = logging.getLogger("igdb_service")
 
@@ -70,7 +71,7 @@ def build_igdb_image_url(image_id: str | None, size: str = "t_1080p") -> str | N
     return f"{IGDB_IMAGE_BASE_URL}/{size}/{image_id}.webp"
 
 
-class IgdbService:
+class IgdbGameCatalogService:
     _memory_token: str | None = None
     _memory_token_expires_at: float = 0.0
 
@@ -81,14 +82,14 @@ class IgdbService:
         client_id: str,
         client_secret: str,
         http_client: httpx.AsyncClient | None = None,
-        cache: CacheService | None = None,
+        cache: CachePort | None = None,
     ) -> None:
         self.api_url = api_url.rstrip("/")
         self.auth_url = auth_url
         self.client_id = client_id
         self.client_secret = client_secret
         self.http_client = http_client
-        self.cache = cache or CacheService()
+        self.cache: CachePort = cache or RedisCacheService()
 
     async def _get_access_token(self, force_refresh: bool = False) -> str | None:
         if not force_refresh:
@@ -97,10 +98,10 @@ class IgdbService:
                 return cached_token
 
             if (
-                IgdbService._memory_token
-                and time.monotonic() < IgdbService._memory_token_expires_at
+                IgdbGameCatalogService._memory_token
+                and time.monotonic() < IgdbGameCatalogService._memory_token_expires_at
             ):
-                return IgdbService._memory_token
+                return IgdbGameCatalogService._memory_token
 
         params = {
             "client_id": self.client_id,
@@ -130,8 +131,8 @@ class IgdbService:
                 return None
 
             ttl = max(60, expires_in - 300)
-            IgdbService._memory_token = token
-            IgdbService._memory_token_expires_at = time.monotonic() + ttl
+            IgdbGameCatalogService._memory_token = token
+            IgdbGameCatalogService._memory_token_expires_at = time.monotonic() + ttl
             await self.cache.set(TOKEN_CACHE_KEY, token, ttl_seconds=ttl)
             return token
 
@@ -351,7 +352,7 @@ class IgdbService:
         )
         total_pages = (total - 1 + limit) // limit if total > 0 else 0
 
-        games: list[GameSearchIgdbResponse] = []
+        games: list[CatalogGameSummary] = []
         for game in items_data:
             cover_id = (game.get("cover") or {}).get("image_id")
             artworks = game.get("artworks") or []
@@ -365,7 +366,7 @@ class IgdbService:
             critic_score = round(raw_rating) if raw_rating is not None else None
 
             games.append(
-                GameSearchIgdbResponse(
+                CatalogGameSummary(
                     title=game.get("name", ""),
                     slug=game.get("slug", ""),
                     release_date=self._timestamp_to_date_str(game.get("first_release_date")),
@@ -386,7 +387,7 @@ class IgdbService:
         )
         return result
 
-    async def get_game_details(self, game_slug: str) -> GameDetailIgdbResponse | None:
+    async def get_game_details(self, game_slug: str) -> CatalogGameDetail | None:
         safe_slug = self._sanitize_query_term(game_slug)
         if not safe_slug:
             return None
@@ -464,15 +465,15 @@ class IgdbService:
         summary = (game_json.get("summary") or "").strip()
         storyline = (game_json.get("storyline") or "").strip() or None
 
-        return GameDetailIgdbResponse(
-            igdb_id=game_json["id"],
+        return CatalogGameDetail(
+            external_id=game_json["id"],
             title=game_json.get("name") or "",
             slug=game_json.get("slug") or safe_slug,
             description=summary or (storyline or ""),
             storyline=storyline if summary else None,
             critic_score=critic_score,
             critic_score_count=critic_score_count,
-            igdb_url=game_json.get("url"),
+            external_url=game_json.get("url"),
             website=website,
             release_date=self._timestamp_to_datetime(game_json.get("first_release_date")),
             image_url=image_url,

@@ -5,14 +5,19 @@ from datetime import UTC, datetime
 from fastapi import BackgroundTasks
 
 from src.core.exceptions import BusinessRuleError, ForbiddenError, NotFoundError
+from src.core.ports import ModerationPublisherPort
 from src.modules.comment_moderation.models import CommentModeration
 from src.modules.comments.models import Comment, CommentCreate, CommentUpdate
 from src.modules.comments.repository import CommentRepository
 from src.modules.comments.schemas import CommentPagination, CommentResponse
 from src.modules.reviews.service import ReviewService
-from src.schemas.moderation import Judge, ModerationStatus, Verdict
-from src.services.moderation_producer.client import ModerationProducer
-from src.services.moderation_producer.schemas import ModerationPayload, ModerationType
+from src.schemas.moderation import (
+    Judge,
+    ModerationPayload,
+    ModerationStatus,
+    ModerationType,
+    Verdict,
+)
 
 logger = logging.getLogger("comment_service")
 
@@ -22,11 +27,11 @@ class CommentService:
         self,
         repo: CommentRepository,
         review_service: ReviewService,
-        moderation_producer: ModerationProducer,
+        moderation_publisher: ModerationPublisherPort,
     ):
         self.repo = repo
         self.review_service = review_service
-        self.moderation_producer = moderation_producer
+        self.moderation_publisher = moderation_publisher
 
     async def create(
         self, data: CommentCreate, user_id: uuid.UUID, bg_tasks: BackgroundTasks
@@ -51,7 +56,7 @@ class CommentService:
             content=new_comment.content,
         )
         bg_tasks.add_task(
-            self.moderation_producer.publish,
+            self.moderation_publisher.publish,
             routing_key="moderation.comment.check",
             payload=payload,
         )
@@ -128,7 +133,7 @@ class CommentService:
                 content=new_content,
             )
             bg_tasks.add_task(
-                self.moderation_producer.publish,
+                self.moderation_publisher.publish,
                 routing_key="moderation.comment.check",
                 payload=payload,
             )

@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from fastapi import BackgroundTasks
 
 from src.core.exceptions import BusinessRuleError, ForbiddenError, NotFoundError
+from src.core.ports import ModerationPublisherPort
 from src.modules.games.schemas import GameStats
 from src.modules.games.service import GameService
 from src.modules.review_moderation.models import Judge, ReviewModeration, Verdict
@@ -12,9 +13,7 @@ from src.modules.reviews.models import Review, ReviewCreate, ReviewUpdate
 from src.modules.reviews.repository import ReviewRepository
 from src.modules.reviews.schemas import ReviewAuthor, ReviewPagination, ReviewResponse
 from src.modules.users.schemas import UserReviewStats
-from src.schemas.moderation import ModerationStatus
-from src.services.moderation_producer.client import ModerationProducer
-from src.services.moderation_producer.schemas import ModerationPayload, ModerationType
+from src.schemas.moderation import ModerationPayload, ModerationStatus, ModerationType
 
 logger = logging.getLogger("review_service")
 
@@ -24,11 +23,11 @@ class ReviewService:
         self,
         repo: ReviewRepository,
         game_service: GameService,
-        moderation_producer: ModerationProducer,
+        moderation_publisher: ModerationPublisherPort,
     ):
         self.repo = repo
         self.game_service = game_service
-        self.moderation_producer = moderation_producer
+        self.moderation_publisher = moderation_publisher
 
     def _build_review_response(
         self,
@@ -85,7 +84,7 @@ class ReviewService:
                 content=new_review.content,
             )
             bg_tasks.add_task(
-                self.moderation_producer.publish,
+                self.moderation_publisher.publish,
                 routing_key="moderation.review.check",
                 payload=payload,
             )
@@ -260,7 +259,7 @@ class ReviewService:
                     content=new_content,
                 )
                 bg_tasks.add_task(
-                    self.moderation_producer.publish,
+                    self.moderation_publisher.publish,
                     routing_key="moderation.review.check",
                     payload=payload,
                 )

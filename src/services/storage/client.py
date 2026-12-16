@@ -5,14 +5,12 @@ from pathlib import Path
 from botocore.client import BaseClient
 from botocore.exceptions import BotoCoreError, ClientError
 
+from src.core.exceptions import StorageError
+
 logger = logging.getLogger("storage_service")
 
 
-class StorageError(Exception):
-    pass
-
-
-class StorageService:
+class R2StorageService:
     def __init__(self, client: BaseClient, bucket: str) -> None:
         self.client = client
         self.bucket = bucket

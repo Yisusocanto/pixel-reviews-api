@@ -1,7 +1,7 @@
 import io
 import wave
 
-from src.services.gemini.client import (
+from src.services.ai.gemini_client import (
     TEXT_MODEL_FALLBACKS,
     TRANSLATION_MODEL_FALLBACKS,
     TTS_MODEL_FALLBACKS,

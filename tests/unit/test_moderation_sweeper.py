@@ -6,8 +6,9 @@ import pytest
 from redis.exceptions import RedisError
 
 from src.modules.moderation import sweeper
+from src.schemas.moderation import ModerationPayload, ModerationType
 from src.services.broker.client import Broker
-from src.services.moderation_producer.client import ModerationProducer
+from src.services.moderation_producer.client import RabbitMQModerationProducer
 from src.services.moderation_producer.pending import (
     MODERATION_PENDING_KEY,
     clear_moderation_pending,
@@ -16,7 +17,6 @@ from src.services.moderation_producer.pending import (
     mark_moderation_pending,
     reconcile_empty_pending_snapshot,
 )
-from src.services.moderation_producer.schemas import ModerationPayload, ModerationType
 
 
 class FakeHashRedis:
@@ -116,7 +116,9 @@ async def test_pending_helpers_handle_none_and_redis_errors() -> None:
 async def test_producer_publish_marks_pending_even_without_broker() -> None:
     redis = FakeHashRedis()
     item_id = uuid.uuid4()
-    producer = ModerationProducer(broker=None, exchange_name="moderation", redis_client=redis)
+    producer = RabbitMQModerationProducer(
+        broker=None, exchange_name="moderation", redis_client=redis
+    )
     payload = ModerationPayload(
         id=item_id,
         version=1,

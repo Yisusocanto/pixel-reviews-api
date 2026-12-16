@@ -6,8 +6,9 @@ import boto3
 from botocore.client import BaseClient
 from fastapi import Depends
 
+from src.core.ports import StoragePort
 from src.core.settings import settings
-from src.services.storage.client import LocalStorageService, StorageService
+from src.services.storage.client import LocalStorageService, R2StorageService
 
 logger = logging.getLogger("storage_service")
 
@@ -33,11 +34,11 @@ def is_r2_configured() -> bool:
     )
 
 
-def get_storage_service() -> StorageService | LocalStorageService:
+def get_storage_service() -> StoragePort:
     if not is_r2_configured():
         logger.warning("[STORAGE] R2 not configured, using local storage fallback")
         return LocalStorageService()
-    return StorageService(client=get_storage_client(), bucket=settings.CF_BUCKET)
+    return R2StorageService(client=get_storage_client(), bucket=settings.CF_BUCKET)
 
 
-StorageServiceDep = Annotated[StorageService | LocalStorageService, Depends(get_storage_service)]
+StorageServiceDep = Annotated[StoragePort, Depends(get_storage_service)]

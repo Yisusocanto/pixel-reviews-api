@@ -6,6 +6,8 @@ from typing import Any
 import resend
 from jinja2 import Environment, FileSystemLoader
 
+from src.core.exceptions import MailerError
+
 logger = logging.getLogger("email_service")
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent.parent
@@ -14,11 +16,7 @@ TEMPLATES_DIR = BASE_DIR / "templates"
 jinja_env = Environment(loader=FileSystemLoader(TEMPLATES_DIR), autoescape=True, enable_async=True)
 
 
-class MailerError(Exception):
-    pass
-
-
-class MailerService:
+class ResendMailerService:
     def __init__(
         self,
         api_key: str,
@@ -30,7 +28,7 @@ class MailerService:
         self.sender_fn = sender_fn
         resend.api_key = self.api_key
 
-    async def send_forgot_password_email(self, email: str, username: str, reset_url: str):
+    async def send_forgot_password_email(self, email: str, username: str, reset_url: str) -> None:
         try:
             template = jinja_env.get_template("forgot-password.html")
             html = await template.render_async(username=username, reset_url=reset_url)

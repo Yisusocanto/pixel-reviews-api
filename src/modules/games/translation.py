@@ -5,10 +5,10 @@ from datetime import UTC, datetime
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
+from src.core.ports import GameTranslatorPort
 from src.core.settings import settings
 from src.db.database import async_session_maker
 from src.modules.games.models import Game
-from src.services.gemini.client import GeminiService
 
 logger = logging.getLogger("game_translation")
 
@@ -40,7 +40,7 @@ async def _consume_translation_budget(redis_client: Redis | None) -> bool:
 
 async def translate_and_persist_game_es(
     game_id: uuid.UUID,
-    gemini: GeminiService,
+    translator: GameTranslatorPort,
     redis_client: Redis | None = None,
 ) -> None:
     lock_key = f"lock:translate:game:{game_id}"
@@ -61,15 +61,15 @@ async def translate_and_persist_game_es(
             if not await _consume_translation_budget(redis_client):
                 return
 
-            translated = await gemini.translate_game_copy_to_spanish(
+            translated = await translator.translate_game_copy_to_spanish(
                 title=game.title,
                 description=game.description,
                 storyline=game.storyline,
             )
-            if translated.get("description_es"):
-                game.description_es = translated["description_es"]
-                if translated.get("storyline_es"):
-                    game.storyline_es = translated["storyline_es"]
+            if translated.description_es:
+                game.description_es = translated.description_es
+                if translated.storyline_es:
+                    game.storyline_es = translated.storyline_es
                 session.add(game)
                 await session.commit()
                 logger.info("[TRANSLATE] Cached Spanish copy for game %s", game.slug)

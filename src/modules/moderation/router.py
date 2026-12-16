@@ -3,9 +3,12 @@ from fastapi import APIRouter, Depends, Request
 from src.modules.comment_moderation.dependencies import CommentModerationServiceDep
 from src.modules.moderation.dependencies import verify_service_key
 from src.modules.review_moderation.dependencies import ReviewModerationServiceDep
-from src.schemas.moderation import ModerationVerdictRequest, ModerationVerdictResult
+from src.schemas.moderation import (
+    ModerationType,
+    ModerationVerdictRequest,
+    ModerationVerdictResult,
+)
 from src.services.moderation_producer.pending import clear_moderation_pending
-from src.services.moderation_producer.schemas import ModerationType
 
 router = APIRouter(
     prefix="/internal/moderation",

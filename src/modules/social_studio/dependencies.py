@@ -5,7 +5,7 @@ from fastapi import Depends
 from src.db.database import SessionDep
 from src.modules.social_studio.repository import SocialStudioRepository
 from src.modules.social_studio.service import SocialStudioService
-from src.services.gemini.dependencies import GeminiServiceDep
+from src.services.ai.dependencies import AiStudioDep
 from src.services.storage.dependencies import StorageServiceDep
 
 
@@ -18,10 +18,10 @@ SocialStudioRepoDep = Annotated[SocialStudioRepository, Depends(get_social_studi
 
 def get_social_studio_service(
     repo: SocialStudioRepoDep,
-    gemini: GeminiServiceDep,
+    ai: AiStudioDep,
     storage: StorageServiceDep,
 ) -> SocialStudioService:
-    return SocialStudioService(repo=repo, gemini=gemini, storage=storage)
+    return SocialStudioService(repo=repo, ai=ai, storage=storage)
 
 
 SocialStudioServiceDep = Annotated[SocialStudioService, Depends(get_social_studio_service)]

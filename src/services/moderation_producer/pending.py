@@ -4,7 +4,7 @@ import uuid
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
-from src.services.moderation_producer.schemas import ModerationType
+from src.schemas.moderation import ModerationType
 
 logger = logging.getLogger("moderation_pending")
 

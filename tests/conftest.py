@@ -31,10 +31,11 @@ from src.modules.reviews.models import Review
 from src.modules.stores.models import Store
 from src.modules.users.models import User
 from src.modules.wishlists.models import Wishlist
-from src.services.gemini.dependencies import get_gemini_service
+from src.schemas.ai import SynthesizedAudio, TranslatedGameCopy
+from src.schemas.moderation import ModerationPayload
+from src.services.ai.dependencies import get_ai_service
 from src.services.mailer.dependencies import get_mailer_service
-from src.services.moderation_producer.dependencies import get_producer_service
-from src.services.moderation_producer.schemas import ModerationPayload
+from src.services.moderation_producer.dependencies import get_moderation_publisher
 from src.services.storage.dependencies import get_storage_service
 
 REGISTERED_MODELS = (
@@ -100,11 +101,11 @@ class FakeStorageService:
     async def upload(
         self,
         key: str,
-        content: bytes,
-        content_type: str | None = None,
+        data: bytes,
+        content_type: str,
         cache_control: str | None = None,
     ) -> None:
-        self.uploaded[key] = content
+        self.uploaded[key] = data
 
     async def delete(self, key: str) -> None:
         self.uploaded.pop(key, None)
@@ -119,13 +120,17 @@ class FakeModerationProducer:
         return True
 
 
-class FakeGeminiService:
+class FakeAiService:
     default_voice = "Orus"
     tts_model = "gemini-2.5-pro-preview-tts"
 
     def __init__(self) -> None:
         self.prompts: list[str] = []
         self.tts_requests: list[tuple[str, str, str | None]] = []
+
+    @property
+    def is_configured(self) -> bool:
+        return True
 
     async def generate_structured_json(
         self,
@@ -195,23 +200,29 @@ class FakeGeminiService:
         narration_text: str,
         voice_direction: str,
         voice_name: str | None = None,
-    ) -> tuple[bytes, float]:
-        from src.services.gemini.client import pcm_to_wav_bytes
+    ) -> SynthesizedAudio:
+        from src.services.ai.gemini_client import pcm_to_wav_bytes
 
         self.tts_requests.append((narration_text, voice_direction, voice_name))
+        selected_voice = voice_name or self.default_voice
         pcm_silence = b"\x00\x00" * 24000
-        return pcm_to_wav_bytes(pcm_silence), 1.0
+        return SynthesizedAudio(
+            wav_bytes=pcm_to_wav_bytes(pcm_silence),
+            duration_seconds=1.0,
+            voice_name=selected_voice,
+            model_used=self.tts_model,
+        )
 
     async def translate_game_copy_to_spanish(
         self,
         title: str,
         description: str,
         storyline: str | None = None,
-    ) -> dict[str, str | None]:
-        return {
-            "description_es": f"[ES] {description}",
-            "storyline_es": f"[ES] {storyline}" if storyline else None,
-        }
+    ) -> TranslatedGameCopy:
+        return TranslatedGameCopy(
+            description_es=f"[ES] {description}",
+            storyline_es=f"[ES] {storyline}" if storyline else None,
+        )
 
 
 @pytest.fixture
@@ -230,8 +241,8 @@ def fake_moderation_producer() -> FakeModerationProducer:
 
 
 @pytest.fixture
-def fake_gemini() -> FakeGeminiService:
-    return FakeGeminiService()
+def fake_ai() -> FakeAiService:
+    return FakeAiService()
 
 
 @pytest.fixture
@@ -262,7 +273,7 @@ async def client(
     fake_mailer: FakeMailerService,
     fake_storage: FakeStorageService,
     fake_moderation_producer: FakeModerationProducer,
-    fake_gemini: FakeGeminiService,
+    fake_ai: FakeAiService,
 ) -> AsyncGenerator[AsyncClient]:
     async def override_get_session() -> AsyncGenerator[AsyncSession]:
         try:
@@ -275,8 +286,8 @@ async def client(
     app.dependency_overrides[get_session] = override_get_session
     app.dependency_overrides[get_mailer_service] = lambda: fake_mailer
     app.dependency_overrides[get_storage_service] = lambda: fake_storage
-    app.dependency_overrides[get_producer_service] = lambda: fake_moderation_producer
-    app.dependency_overrides[get_gemini_service] = lambda: fake_gemini
+    app.dependency_overrides[get_moderation_publisher] = lambda: fake_moderation_producer
+    app.dependency_overrides[get_ai_service] = lambda: fake_ai
     limiter.enabled = False
 
     transport = ASGITransport(app=app)

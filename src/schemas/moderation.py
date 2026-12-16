@@ -5,7 +5,19 @@ from typing import Literal
 from pydantic import Field
 
 from src.schemas.config_base import ConfigBase
-from src.services.moderation_producer.schemas import ModerationType
+
+
+class ModerationType(StrEnum):
+    REVIEW = "review"
+    COMMENT = "comment"
+
+
+class ModerationPayload(ConfigBase):
+    id: uuid.UUID
+    version: int
+    type: ModerationType
+    title: str | None = None
+    content: str | None = None
 
 
 class Verdict(StrEnum):

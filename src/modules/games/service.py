@@ -1,6 +1,7 @@
 import uuid
 
 from src.core.exceptions import ExternalServiceError, NotFoundError
+from src.core.ports import GameCatalogPort
 from src.modules.developers.service import DeveloperService
 from src.modules.games.models import Game, GameCreate
 from src.modules.games.repository import GameRepository
@@ -9,8 +10,7 @@ from src.modules.genres.service import GenreService
 from src.modules.platforms.service import PlatformService
 from src.modules.publisher.service import PublisherService
 from src.modules.stores.service import StoreService
-from src.schemas.igdb_responses import GameSearchPagination
-from src.services.igdb.client import IgdbService
+from src.schemas.game_catalog import GameSearchPagination
 
 
 class GameService:
@@ -22,7 +22,7 @@ class GameService:
         store_service: StoreService,
         genre_service: GenreService,
         platform_service: PlatformService,
-        igdb_service: IgdbService,
+        game_catalog_service: GameCatalogPort,
     ) -> None:
         self.repo = repo
         self.dev_service = dev_service
@@ -30,12 +30,14 @@ class GameService:
         self.store_service = store_service
         self.genre_service = genre_service
         self.platform_service = platform_service
-        self.igdb_client = igdb_service
+        self.game_catalog_service = game_catalog_service
 
     async def search_games(
         self, game_title: str = "", page: int = 1, limit: int = 20
     ) -> GameSearchPagination:
-        games = await self.igdb_client.search_games(game_title=game_title, page=page, limit=limit)
+        games = await self.game_catalog_service.search_games(
+            game_title=game_title, page=page, limit=limit
+        )
         if games is None:
             raise ExternalServiceError("Error fetching games from external service.")
 
@@ -46,13 +48,13 @@ class GameService:
         if game:
             return game
 
-        api_game = await self.igdb_client.get_game_details(game_slug)
+        api_game = await self.game_catalog_service.get_game_details(game_slug)
         if not api_game:
             raise NotFoundError("Game not found.")
 
         game = await self.repo.get_by_slug(api_game.slug)
         if not game:
-            game = await self.repo.get_by_igdb_id(api_game.igdb_id)
+            game = await self.repo.get_by_igdb_id(api_game.external_id)
         if game:
             return game
 
@@ -70,12 +72,12 @@ class GameService:
             GameCreate(
                 title=api_game.title,
                 slug=api_game.slug,
-                igdb_id=api_game.igdb_id,
+                igdb_id=api_game.external_id,
                 description=api_game.description,
                 storyline=api_game.storyline,
                 critic_score=api_game.critic_score,
                 critic_score_count=api_game.critic_score_count,
-                igdb_url=api_game.igdb_url,
+                igdb_url=api_game.external_url,
                 website=api_game.website,
                 release_date=api_game.release_date,
                 image_url=api_game.image_url,

@@ -9,7 +9,7 @@ from src.modules.social_studio.schemas import (
     StudioTtsRequest,
 )
 from src.modules.social_studio.service import SocialStudioService, to_hd_jpg_url
-from tests.conftest import FakeGeminiService, FakeStorageService
+from tests.conftest import FakeAiService, FakeStorageService
 
 
 class StubSocialRepo:
@@ -63,9 +63,9 @@ async def test_to_hd_jpg_url_rewrites_igdb_size_and_format() -> None:
 async def test_social_studio_service_generates_pack_and_tts() -> None:
     game = _sample_game()
     repo = StubSocialRepo(game)
-    gemini = FakeGeminiService()
+    ai = FakeAiService()
     storage = FakeStorageService()
-    service = SocialStudioService(repo=repo, gemini=gemini, storage=storage)
+    service = SocialStudioService(repo=repo, ai=ai, storage=storage)
 
     candidates = await service.list_candidates(SocialAngle.CRITIC_VS_PLAYERS, limit=5)
     assert len(candidates.items) == 1

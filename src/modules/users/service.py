@@ -14,8 +14,10 @@ from src.core.exceptions import (
     DatabaseError,
     ExternalServiceError,
     NotFoundError,
+    StorageError,
     UnauthorizedError,
 )
+from src.core.ports import MailerPort, StoragePort
 from src.core.settings import settings
 from src.lib.password_handler import check_password, hash_password
 from src.modules.password_reset_tokens.models import PasswordResetTokenCreate
@@ -26,8 +28,6 @@ from src.modules.users.repository import UserRepository
 from src.modules.users.schemas import UserPagination
 from src.modules.wishlists.schemas import WishlistPagination
 from src.modules.wishlists.service import WishlistService
-from src.services.mailer.client import MailerService
-from src.services.storage.client import StorageError, StorageService
 
 logger = logging.getLogger("user_service")
 
@@ -43,8 +43,8 @@ class UserService:
         review_service: ReviewService,
         wishlist_service: WishlistService,
         password_reset_token_service: PasswordResetTokenService,
-        storage: StorageService,
-        mailer: MailerService,
+        storage: StoragePort,
+        mailer: MailerPort,
     ) -> None:
         self.repo = repo
         self.review_service = review_service

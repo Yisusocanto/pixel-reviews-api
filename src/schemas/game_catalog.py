@@ -11,7 +11,7 @@ from src.schemas.config_base import ConfigBase
 from src.schemas.pagination import Pagination
 
 
-class GameSearchIgdbResponse(ConfigBase):
+class CatalogGameSummary(ConfigBase):
     title: str
     slug: str
     release_date: str | None = None
@@ -21,18 +21,18 @@ class GameSearchIgdbResponse(ConfigBase):
 
 
 class GameSearchPagination(Pagination):
-    items: list[GameSearchIgdbResponse]
+    items: list[CatalogGameSummary]
 
 
-class GameDetailIgdbResponse(ConfigBase):
-    igdb_id: int
+class CatalogGameDetail(ConfigBase):
+    external_id: int
     title: str
     slug: str
     description: str = ""
     storyline: str | None = None
     critic_score: int | None = None
     critic_score_count: int | None = None
-    igdb_url: str | None = None
+    external_url: str | None = None
     website: str | None = None
     release_date: datetime | None = None
     image_url: str

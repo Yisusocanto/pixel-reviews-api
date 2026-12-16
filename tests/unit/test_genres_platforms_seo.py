@@ -1,8 +1,8 @@
 import uuid
 
 import pytest
-from fastapi import HTTPException
 
+from src.core.exceptions import NotFoundError
 from src.modules.games.models import Game
 from src.modules.genres.models import Genre
 from src.modules.genres.service import GenreService
@@ -67,9 +67,8 @@ async def test_genre_and_platform_seo_services_paginate_and_handle_missing() -> 
     assert genre_page.genre.slug == "role-playing-rpg"
     assert genre_page.items[0].slug == "elden-ring"
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(NotFoundError):
         await genre_service.get_games_by_slug("unknown-genre")
-    assert exc_info.value.status_code == 404
 
     platform_service = PlatformService(repo=StubPlatformRepo(platform, game))
     platform_page = await platform_service.get_games_by_slug("win", page=1, limit=24)

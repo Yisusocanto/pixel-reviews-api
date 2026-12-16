@@ -3,9 +3,9 @@ from datetime import timedelta
 
 import httpx
 import pytest
-from fastapi import HTTPException
 from redis.exceptions import RedisError
 
+from src.core.exceptions import UnauthorizedError
 from src.lib.password_handler import check_password, hash_password
 from src.modules.auth.security import (
     TOKEN_TYPE_ACCESS,
@@ -67,10 +67,8 @@ def test_jwt_rejects_wrong_token_type() -> None:
     user_id = uuid.uuid7()
     refresh_token = create_refresh_token(user_id)
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(UnauthorizedError):
         decode_token(refresh_token, expected_type=TOKEN_TYPE_ACCESS)
-
-    assert exc_info.value.status_code == 401
 
 
 def test_jwt_rejects_expired_token() -> None:
@@ -81,11 +79,10 @@ def test_jwt_rejects_expired_token() -> None:
         expires_delta=timedelta(seconds=-10),
     )
 
-    with pytest.raises(HTTPException) as exc_info:
+    with pytest.raises(UnauthorizedError) as exc_info:
         decode_token(expired_token, expected_type=TOKEN_TYPE_ACCESS)
 
-    assert exc_info.value.status_code == 401
-    assert exc_info.value.detail == "Token has expired"
+    assert exc_info.value.message == "Token has expired."
 
 
 async def test_cache_service_resilience_on_redis_failure() -> None:
@@ -99,7 +96,11 @@ async def test_cache_service_resilience_on_redis_failure() -> None:
     assert result is None
 
 
-async def test_igdb_search_uses_redis_cache_and_oauth_token() -> None:
+async def test_igdb_search_uses_redis_cache_and_oauth_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(IgdbService, "_memory_token", None)
+    monkeypatch.setattr(IgdbService, "_memory_token_expires_at", 0.0)
     oauth_calls = 0
     games_calls = 0
 
@@ -156,7 +157,12 @@ async def test_igdb_search_uses_redis_cache_and_oauth_token() -> None:
     assert second_result.items[0].slug == "elden-ring"
 
 
-async def test_igdb_get_game_details_parses_enriched_fields() -> None:
+async def test_igdb_get_game_details_parses_enriched_fields(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(IgdbService, "_memory_token", None)
+    monkeypatch.setattr(IgdbService, "_memory_token_expires_at", 0.0)
+
     def mock_handler(request: httpx.Request) -> httpx.Response:
         if "oauth2/token" in str(request.url):
             return httpx.Response(200, json={"access_token": "fake_igdb_token", "expires_in": 3600})

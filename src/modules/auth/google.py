@@ -1,9 +1,9 @@
 from typing import Any
 
 import jwt
-from fastapi import HTTPException, status
 from jwt import PyJWKClient
 
+from src.core.exceptions import UnauthorizedError
 from src.core.settings import settings
 
 GOOGLE_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs"
@@ -26,24 +26,12 @@ def verify_google_id_token(token: str) -> dict[str, Any]:
             },
         )
     except jwt.PyJWTError:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid Google token",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        raise UnauthorizedError("Invalid Google token.")
 
     if payload.get("iss") not in GOOGLE_ISSUERS:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid Google token issuer",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        raise UnauthorizedError("Invalid Google token issuer.")
 
     if not payload.get("email_verified"):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Google email not verified",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        raise UnauthorizedError("Google email not verified.")
 
     return payload

@@ -1,8 +1,7 @@
 import uuid
 from collections.abc import Sequence
 
-from fastapi import HTTPException
-
+from src.core.exceptions import BusinessRuleError
 from src.modules.fav_user_games.models import FavUserGame
 from src.modules.fav_user_games.repository import FavUserGameRepository
 from src.modules.fav_user_games.schemas import AddFavUserGamesRequest
@@ -17,7 +16,7 @@ class FavUserGameService:
 
     async def update_fav_user_games(self, data: AddFavUserGamesRequest, user_id: uuid.UUID):
         if len(data.games_slugs) != len(set(data.games_slugs)):
-            raise HTTPException(status_code=400, detail="Slugs must unique")
+            raise BusinessRuleError("Slugs must unique.")
 
         if len(data.games_slugs) < 1:
             await self.repo.remove(user_id)

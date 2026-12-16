@@ -1,8 +1,7 @@
 import uuid
 from collections import defaultdict
 
-from fastapi import HTTPException, status
-
+from src.core.exceptions import NotFoundError
 from src.modules.likes.models import Like
 from src.modules.likes.repository import LikeRepository
 from src.modules.notifications.models import CreateNotification, EntityType, NotificationType
@@ -25,7 +24,7 @@ class LikeService:
     async def toggle(self, review_id: uuid.UUID, user_id: uuid.UUID) -> tuple[bool, int]:
         review = await self.review_service.get_by_id(review_id)
         if not review:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Review not found")
+            raise NotFoundError("Review not found.")
 
         review_user_id = review.user_id
         metadata = {

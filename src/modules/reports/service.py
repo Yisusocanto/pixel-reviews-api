@@ -1,7 +1,6 @@
 import uuid
 
-from fastapi import HTTPException, status
-
+from src.core.exceptions import BusinessRuleError, ConflictError, NotFoundError
 from src.modules.comments.models import Comment
 from src.modules.comments.service import CommentService
 from src.modules.reports.models import CreateReport, Report, ReportStatus, TargetType
@@ -33,10 +32,7 @@ class ReportService:
             target = await self.review_service.get_by_id(data.target_id)
 
         if target.user_id == user_id:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="You cannot report your own content",
-            )
+            raise BusinessRuleError("You cannot report your own content.")
 
         existing = await self.repo.get_by_reporter_and_target(
             reporter_id=user_id,
@@ -44,10 +40,7 @@ class ReportService:
             target_id=data.target_id,
         )
         if existing:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="You have already reported this content",
-            )
+            raise ConflictError("You have already reported this content.")
 
         if data.target_type == TargetType.COMMENT:
             await self.comment_service.update_moderation_status(
@@ -107,13 +100,10 @@ class ReportService:
     ) -> AdminReportItem:
         report = await self.repo.get_by_id(report_id)
         if not report:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Report not found")
+            raise NotFoundError("Report not found.")
 
         if report.status != ReportStatus.OPEN:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="This report has already been resolved or dismissed",
-            )
+            raise ConflictError("This report has already been resolved or dismissed.")
 
         match data.status:
             case ReportStatus.DISMISSED:
@@ -121,10 +111,7 @@ class ReportService:
             case ReportStatus.RESOLVED:
                 await self._apply_new_status(report, ModerationStatus.REJECTED)
             case _:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Only Resolved and Dismissed status are allowed",
-                )
+                raise BusinessRuleError("Only Resolved and Dismissed status are allowed.")
 
         await self.repo.update_open_status_for_target(
             target_type=report.target_type,
@@ -133,7 +120,7 @@ class ReportService:
         )
         updated_report = await self.repo.get_by_id(report.id)
         if not updated_report:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Report not found")
+            raise NotFoundError("Report not found.")
 
         reviews_map = (
             await self.repo.get_reviews_by_ids([updated_report.target_id])

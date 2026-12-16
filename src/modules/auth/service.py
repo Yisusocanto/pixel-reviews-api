@@ -1,8 +1,8 @@
 import uuid
 
-from fastapi import HTTPException, status
 from starlette.concurrency import run_in_threadpool
 
+from src.core.exceptions import UnauthorizedError
 from src.lib.password_handler import check_password
 from src.modules.auth.google import verify_google_id_token
 from src.modules.auth.models import AuthResponse, LoginRequest, TokenResponse
@@ -44,19 +44,11 @@ class AuthService:
     ) -> User:
         user = await self.user_repo.get_by_email(email)
         if not user or not user.hashed_password:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Incorrect email or password",
-                headers={"WWW-Authenticate": "Bearer"},
-            )
+            raise UnauthorizedError("Incorrect email or password.")
 
         is_valid = await check_password(password, user.hashed_password)
         if not is_valid:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Incorrect email or password",
-                headers={"WWW-Authenticate": "Bearer"},
-            )
+            raise UnauthorizedError("Incorrect email or password.")
 
         return user
 
@@ -97,19 +89,11 @@ class AuthService:
         try:
             user_id = uuid.UUID(user_id_str)
         except ValueError, TypeError:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid token subject",
-                headers={"WWW-Authenticate": "Bearer"},
-            )
+            raise UnauthorizedError("Invalid token subject.")
 
         user = await self.user_repo.get_user(user_id)
         if not user:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="User not found or account deactivated",
-                headers={"WWW-Authenticate": "Bearer"},
-            )
+            raise UnauthorizedError("User not found or account deactivated.")
 
         new_access_token = create_access_token(user.id)
         new_refresh_token = create_refresh_token(user.id)

@@ -2,9 +2,9 @@ import logging
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import BackgroundTasks, HTTPException, status
-from sqlalchemy.exc import IntegrityError
+from fastapi import BackgroundTasks
 
+from src.core.exceptions import BusinessRuleError, ForbiddenError, NotFoundError
 from src.modules.games.schemas import GameStats
 from src.modules.games.service import GameService
 from src.modules.review_moderation.models import Judge, ReviewModeration, Verdict
@@ -56,9 +56,7 @@ class ReviewService:
         await self.game_service.get_by_id(data.game_id)
 
         if data.title and not data.content:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST, detail="Content cannot be empty"
-            )
+            raise BusinessRuleError("Content cannot be empty.")
 
         review_data = data.model_dump()
         if not data.title and not data.content:
@@ -75,14 +73,8 @@ class ReviewService:
                 moderation_enqueued_at=datetime.now(UTC),
             )
 
-        try:
-            review.user_id = user_id
-            new_review = await self.repo.add(review)
-        except IntegrityError:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="You can't have two reviews for the same game.",
-            )
+        review.user_id = user_id
+        new_review = await self.repo.add(review)
 
         if new_review.title or new_review.content:
             payload = ModerationPayload(
@@ -113,14 +105,14 @@ class ReviewService:
             review_id=review_id, current_user_id=current_user_id
         )
         if not result:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Review not found")
+            raise NotFoundError("Review not found.")
         review, count, is_liked, comments_count = result
 
         if (
             review.moderation_status == ModerationStatus.REJECTED
             and review.user_id != current_user_id
         ):
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Review not found")
+            raise NotFoundError("Review not found.")
 
         return self._build_review_response(
             review=review,
@@ -133,7 +125,7 @@ class ReviewService:
     async def get_by_id(self, review_id: uuid.UUID) -> Review:
         review = await self.repo.get_by_id(review_id)
         if not review:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Review not found")
+            raise NotFoundError("Review not found.")
 
         return review
 
@@ -141,7 +133,7 @@ class ReviewService:
         game = await self.game_service.get_by_id(game_id)
         result = await self.repo.get_user_game_review(game.id, user_id)
         if not result:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Review not found")
+            raise NotFoundError("Review not found.")
 
         review, count, is_liked, comments_count = result
 
@@ -211,13 +203,10 @@ class ReviewService:
     async def delete(self, review_id: uuid.UUID, user_id: uuid.UUID) -> Review:
         review = await self.repo.get_by_id(review_id)
         if not review:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Review not found",
-            )
+            raise NotFoundError("Review not found.")
 
         if review.user_id != user_id:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User not allowed")
+            raise ForbiddenError("User not allowed.")
 
         return await self.repo.delete(review)
 
@@ -230,10 +219,10 @@ class ReviewService:
     ) -> Review:
         review = await self.repo.get_by_id(review_id)
         if not review:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Review not found")
+            raise NotFoundError("Review not found.")
 
         if review.user_id != user_id:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User not allowed")
+            raise ForbiddenError("User not allowed.")
 
         updated_fields = data.model_dump(exclude_unset=True)
         if "contains_spoilers" in updated_fields and updated_fields["contains_spoilers"] is None:
@@ -244,10 +233,7 @@ class ReviewService:
             updated_fields["contains_spoilers"] = False
 
         if new_title and not new_content:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Content cannot be empty if title is provided",
-            )
+            raise BusinessRuleError("Content cannot be empty if title is provided.")
 
         if new_title != review.title or new_content != review.content:
             review.content_version += 1
@@ -300,17 +286,14 @@ class ReviewService:
     async def appeal(self, review_id: uuid.UUID, user_id: uuid.UUID) -> ReviewResponse:
         review = await self.repo.get_by_id(review_id)
         if not review:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Review not found")
+            raise NotFoundError("Review not found.")
 
         if review.user_id != user_id:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User not allowed")
+            raise ForbiddenError("User not allowed.")
 
         moderation_info = self._get_moderation_info(review, user_id)
         if not moderation_info or not moderation_info["can_appeal"]:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="This review cannot be appealed.",
-            )
+            raise BusinessRuleError("This review cannot be appealed.")
 
         review.moderation_status = ModerationStatus.NEEDS_REVIEW
         appeal_record = ReviewModeration(

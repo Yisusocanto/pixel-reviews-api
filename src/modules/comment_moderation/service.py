@@ -1,7 +1,6 @@
 import uuid
 
-from fastapi import HTTPException, status
-
+from src.core.exceptions import ConflictError
 from src.modules.comment_moderation.models import CommentModeration
 from src.modules.comment_moderation.repository import CommentModerationRepository
 from src.modules.comment_moderation.schemas import (
@@ -129,10 +128,7 @@ class CommentModerationService:
     ) -> AdminModerationCommentItem:
         comment = await self.comment_service.get_by_id(comment_id)
         if data.version != comment.content_version:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Comment content was modified by the author. Please reload.",
-            )
+            raise ConflictError("Comment content was modified by the author. Please reload.")
 
         if data.decision == "approve":
             verdict = Verdict.APPROVE

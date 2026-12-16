@@ -2,10 +2,12 @@ import uuid
 from collections.abc import Sequence
 
 from sqlalchemy import exists, literal
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 from sqlmodel import col, func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from src.core.exceptions import ConflictError
 from src.modules.comments.models import Comment
 from src.modules.likes.models import Like
 from src.modules.review_moderation.models import ReviewModeration
@@ -18,10 +20,14 @@ class ReviewRepository:
         self.session = session
 
     async def add(self, review: Review) -> Review:
-        self.session.add(review)
-        await self.session.commit()
-        created_review = await self.get_by_id(review.id)
-        return created_review or review
+        try:
+            self.session.add(review)
+            await self.session.commit()
+            created_review = await self.get_by_id(review.id)
+            return created_review or review
+        except IntegrityError as exc:
+            await self.session.rollback()
+            raise ConflictError("You can't have two reviews for the same game.") from exc
 
     async def get_by_id(self, review_id: uuid.UUID) -> Review | None:
         stmt = (

@@ -1,7 +1,6 @@
 import uuid
 
-from fastapi import HTTPException, status
-
+from src.core.exceptions import BusinessRuleError
 from src.core.settings import settings
 from src.modules.affinity.repository import AffinityRepository
 from src.modules.affinity.schemas import (
@@ -60,10 +59,7 @@ class AffinityService:
         self, current_user: User, target_user: User
     ) -> UserAffinityResponse:
         if current_user.id == target_user.id:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Cannot compute affinity with yourself",
-            )
+            raise BusinessRuleError("Cannot compute affinity with yourself")
 
         common_rows = await self.repo.get_common_rated_games(
             viewer_id=current_user.id, target_id=target_user.id

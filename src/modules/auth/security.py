@@ -2,8 +2,8 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import jwt
-from fastapi import HTTPException, status
 
+from src.core.exceptions import UnauthorizedError
 from src.core.settings import settings
 
 TOKEN_TYPE_ACCESS = "access"
@@ -39,11 +39,7 @@ def decode_token(token: str, expected_type: str | None = None) -> dict:
     Decodes and validates a JWT token.
     Checks signature, expiration, subject existence, and token type.
     """
-    credentials_exception = HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Could not validate credentials",
-        headers={"WWW-Authenticate": "Bearer"},
-    )
+    credentials_exception = UnauthorizedError("Could not validate credentials.")
 
     try:
         payload = jwt.decode(
@@ -52,20 +48,14 @@ def decode_token(token: str, expected_type: str | None = None) -> dict:
             algorithms=[settings.JWT_ALGORITHM],
         )
     except jwt.ExpiredSignatureError:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token has expired",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        raise UnauthorizedError("Token has expired.")
     except jwt.InvalidTokenError:
         raise credentials_exception
 
     token_type = payload.get("type")
     if expected_type and token_type != expected_type:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=f"Invalid token type. Expected '{expected_type}' token, received '{token_type}'.",
-            headers={"WWW-Authenticate": "Bearer"},
+        raise UnauthorizedError(
+            f"Invalid token type. Expected '{expected_type}' token, received '{token_type}'."
         )
 
     if not payload.get("sub"):

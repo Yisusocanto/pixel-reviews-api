@@ -1,9 +1,11 @@
 import uuid
 from collections.abc import Sequence
 
+from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import col, func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from src.core.exceptions import DatabaseError
 from src.modules.users.models import User
 
 
@@ -91,8 +93,12 @@ class UserRepository:
         return user
 
     async def set_profile_photo_key(self, user: User, key: str) -> User:
-        user.profile_photo_key = key
-        self.session.add(user)
-        await self.session.flush()
-        await self.session.refresh(user)
-        return user
+        try:
+            user.profile_photo_key = key
+            self.session.add(user)
+            await self.session.flush()
+            await self.session.refresh(user)
+            return user
+        except SQLAlchemyError as s:
+            await self.session.rollback()
+            raise DatabaseError("error setting the profile picture on the database") from s

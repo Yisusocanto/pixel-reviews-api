@@ -1,8 +1,7 @@
 import logging
 import uuid
 
-from fastapi import HTTPException, status
-
+from src.core.exceptions import ForbiddenError, NotFoundError
 from src.modules.notifications.models import CreateNotification, Notification, NotificationType
 from src.modules.notifications.repository import NotificationRepository
 from src.modules.notifications.schemas import (
@@ -39,15 +38,10 @@ class NotificationService:
     ) -> NotificationResponse:
         noti = await self.repo.get_by_id(noti_id)
         if not noti:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND, detail="Notification not found"
-            )
+            raise NotFoundError("Notification not found.")
 
         if current_user_id != noti.recipient_id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="You don't have the required permissions",
-            )
+            raise ForbiddenError("You don't have the required permissions.")
 
         updated = await self.repo.mark_as_read(noti)
         return NotificationResponse.model_validate(updated)

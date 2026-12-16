@@ -1,7 +1,6 @@
 import uuid
 
-from fastapi import HTTPException, status
-
+from src.core.exceptions import UnauthorizedError
 from src.modules.feed.schemas import FeedType
 from src.modules.follows.service import FollowService
 from src.modules.likes.service import LikeService
@@ -34,10 +33,7 @@ class FeedService:
 
         if feed_type == FeedType.FOLLOWING:
             if current_user_id is None:
-                raise HTTPException(
-                    status_code=status.HTTP_401_UNAUTHORIZED,
-                    detail="Authentication required for following feed",
-                )
+                raise UnauthorizedError("Authentication required for following feed.")
             following_ids = await self.follow_service.get_all_user_following_ids(
                 target_user_id=current_user_id
             )

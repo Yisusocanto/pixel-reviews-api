@@ -1,9 +1,10 @@
 import uuid
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
+from src.core.exceptions import ForbiddenError, UnauthorizedError
 from src.db.database import SessionDep
 from src.modules.auth.security import TOKEN_TYPE_ACCESS, decode_token
 from src.modules.auth.service import AuthService
@@ -32,19 +33,11 @@ async def get_current_user(
     try:
         user_id = uuid.UUID(user_id_str)
     except ValueError, TypeError:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid token subject",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        raise UnauthorizedError("Invalid token subject.")
 
     user = await user_repo.get_user(user_id)
     if not user:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User not found or inactive",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        raise UnauthorizedError("User not found or inactive.")
 
     return user
 
@@ -65,9 +58,10 @@ async def get_optional_current_user(
         user_id_str = payload.get("sub")
         if not user_id_str:
             return None
+
         user_id = uuid.UUID(user_id_str)
         return await user_repo.get_user(user_id)
-    except HTTPException, ValueError, TypeError:
+    except UnauthorizedError, ValueError, TypeError:
         return None
 
 
@@ -84,10 +78,7 @@ def get_auth_service(
 
 async def require_admin(user: CurrentUserDep) -> User:
     if user.role != UserRole.ADMIN:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Admin privileges required",
-        )
+        raise ForbiddenError("Admin privileges required.")
 
     return user
 

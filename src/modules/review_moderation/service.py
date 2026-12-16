@@ -1,7 +1,6 @@
 import uuid
 
-from fastapi import HTTPException, status
-
+from src.core.exceptions import ConflictError
 from src.modules.notifications.models import CreateNotification, EntityType, NotificationType
 from src.modules.notifications.service import NotificationService
 from src.modules.review_moderation.models import ReviewModeration
@@ -115,10 +114,7 @@ class ReviewModerationService:
     ) -> AdminModerationReviewItem:
         review = await self.review_service.get_by_id(review_id)
         if data.version != review.content_version:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Review content was modified by the author. Please reload.",
-            )
+            raise ConflictError("Review content was modified by the author. Please reload.")
 
         if data.decision == "approve":
             verdict = Verdict.APPROVE

@@ -6,8 +6,13 @@ import wave
 from typing import Any
 
 import httpx
-from fastapi import HTTPException, status
 
+from src.core.exceptions import (
+    BadGatewayError,
+    GatewayTimeoutError,
+    RateLimitError,
+    ServiceUnavailableError,
+)
 from src.core.settings import settings
 
 logger = logging.getLogger("gemini_service")
@@ -81,10 +86,7 @@ class GeminiService:
 
     def _ensure_configured(self) -> None:
         if not self.api_key:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="GEMINI_API_KEY is not configured on the server",
-            )
+            raise ServiceUnavailableError("GEMINI_API_KEY is not configured on the server.")
 
     async def _post_with_fallback(
         self,
@@ -141,10 +143,7 @@ class GeminiService:
                     response.status_code,
                     last_body,
                 )
-                raise HTTPException(
-                    status_code=status.HTTP_502_BAD_GATEWAY,
-                    detail=f"Gemini API error ({response.status_code})",
-                )
+                raise BadGatewayError(f"Gemini API error ({response.status_code}).")
 
         logger.error(
             "[GEMINI] All candidate models failed (last=%s): %s",
@@ -152,19 +151,14 @@ class GeminiService:
             last_body,
         )
         if last_status == 429:
-            raise HTTPException(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail="Gemini quota exceeded across all fallback models. Try again shortly or check your AI Studio billing/quota.",
+            raise RateLimitError(
+                "Gemini quota exceeded across all fallback models. Try again shortly or check your AI Studio billing/quota."
             )
         if last_status == 504:
-            raise HTTPException(
-                status_code=status.HTTP_504_GATEWAY_TIMEOUT,
-                detail="Gemini timed out across all fallback models. Please try again.",
+            raise GatewayTimeoutError(
+                "Gemini timed out across all fallback models. Please try again."
             )
-        raise HTTPException(
-            status_code=status.HTTP_502_BAD_GATEWAY,
-            detail=f"Gemini API error ({last_status})",
-        )
+        raise BadGatewayError(f"Gemini API error ({last_status}).")
 
     async def generate_structured_json(
         self,
@@ -202,10 +196,7 @@ class GeminiService:
             return json.loads(text_output)
         except (KeyError, IndexError, json.JSONDecodeError) as exc:
             logger.exception("[GEMINI] Invalid structured JSON response")
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail="Invalid structured response from Gemini",
-            ) from exc
+            raise BadGatewayError("Invalid structured response from Gemini.") from exc
 
     async def generate_studio_tts(
         self,
@@ -248,10 +239,7 @@ class GeminiService:
             pcm_bytes = base64.b64decode(inline_data["data"])
         except (KeyError, IndexError, ValueError) as exc:
             logger.exception("[GEMINI] Missing inlineData audio in TTS response")
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail="Invalid audio payload from Gemini TTS",
-            ) from exc
+            raise BadGatewayError("Invalid audio payload from Gemini TTS.") from exc
 
         wav_bytes = pcm_to_wav_bytes(pcm_bytes, sample_rate=24000, channels=1, bit_depth=16)
         duration_seconds = round(len(pcm_bytes) / (24000 * 2), 2)

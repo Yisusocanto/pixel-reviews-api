@@ -1,7 +1,6 @@
 import uuid
 
-from fastapi import HTTPException, status
-
+from src.core.exceptions import BusinessRuleError
 from src.core.settings import settings
 from src.modules.follows.models import Follow
 from src.modules.follows.repository import FollowRepository
@@ -30,10 +29,8 @@ class FollowService:
 
     async def follow(self, current_user: User, target_user: User) -> None:
         if target_user.id == current_user.id:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="You cannot follow yourself",
-            )
+            raise BusinessRuleError("You cannot follow yourself.")
+
         follow = Follow(follower_id=current_user.id, following_id=target_user.id)
         created = await self.repo.add(follow)
         if created:

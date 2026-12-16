@@ -10,6 +10,7 @@ from src.modules.users.service import UserService
 from src.modules.wishlists.dependencies import WishlistServiceDep
 from src.services.mailer.dependencies import MailerServiceDep
 from src.services.storage.dependencies import StorageServiceDep
+from src.services.task_scheduler.dependencies import TaskSchedulerDep
 
 
 def get_user_repository(session: SessionDep) -> UserRepository:
@@ -26,9 +27,16 @@ def get_user_service(
     password_reset_token_service: PasswordResetTokenServiceDep,
     storage: StorageServiceDep,
     mailer: MailerServiceDep,
+    task_scheduler: TaskSchedulerDep,
 ) -> UserService:
     return UserService(
-        repo, review_service, wishlist_service, password_reset_token_service, storage, mailer
+        repo,
+        review_service,
+        wishlist_service,
+        password_reset_token_service,
+        storage,
+        mailer,
+        task_scheduler,
     )
 
 

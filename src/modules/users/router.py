@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, File, Query, Request, UploadFile
+from fastapi import APIRouter, File, Query, Request, UploadFile
 
 from src.lib.limiter import get_email_key, limiter
 from src.modules.auth.dependencies import CurrentUserDep, OptionalCurrentUserDep
@@ -68,9 +68,8 @@ async def forgot_password(
     request: Request,
     service: UserServiceDep,
     data: ForgotPasswordRequest,
-    bg_tasks: BackgroundTasks,
 ):
-    return await service.forgot_password(data.email, bg_tasks)
+    return await service.forgot_password(data.email)
 
 
 @router.post("/reset-password", response_model=dict[str, str])

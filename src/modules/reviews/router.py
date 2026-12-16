@@ -1,7 +1,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Query
+from fastapi import APIRouter, Query
 
 from src.modules.auth.dependencies import CurrentUserDep, OptionalCurrentUserDep
 from src.modules.comments.dependencies import CommentServiceDep
@@ -40,9 +40,8 @@ async def create(
     data: ReviewCreate,
     service: ReviewServiceDep,
     current_user: CurrentUserDep,
-    bg_tasks: BackgroundTasks,
 ):
-    return await service.create(data, current_user.id, bg_tasks)
+    return await service.create(data, current_user.id)
 
 
 @router.get("/user-review/{game_id}", response_model=ReviewResponse)
@@ -71,9 +70,8 @@ async def update(
     review_id: uuid.UUID,
     user: CurrentUserDep,
     data: ReviewUpdate,
-    bg_tasks: BackgroundTasks,
 ):
-    return await service.update(review_id=review_id, user_id=user.id, data=data, bg_tasks=bg_tasks)
+    return await service.update(review_id=review_id, user_id=user.id, data=data)
 
 
 @router.post("/{review_id}/appeal", response_model=ReviewResponse)

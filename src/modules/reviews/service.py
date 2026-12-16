@@ -2,10 +2,8 @@ import logging
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import BackgroundTasks
-
 from src.core.exceptions import BusinessRuleError, ForbiddenError, NotFoundError
-from src.core.ports import ModerationPublisherPort
+from src.core.ports import ModerationPublisherPort, TaskSchedulerPort
 from src.modules.games.schemas import GameStats
 from src.modules.games.service import GameService
 from src.modules.review_moderation.models import Judge, ReviewModeration, Verdict
@@ -24,10 +22,12 @@ class ReviewService:
         repo: ReviewRepository,
         game_service: GameService,
         moderation_publisher: ModerationPublisherPort,
+        task_scheduler: TaskSchedulerPort,
     ):
         self.repo = repo
         self.game_service = game_service
         self.moderation_publisher = moderation_publisher
+        self.task_scheduler = task_scheduler
 
     def _build_review_response(
         self,
@@ -49,9 +49,7 @@ class ReviewService:
             },
         )
 
-    async def create(
-        self, data: ReviewCreate, user_id: uuid.UUID, bg_tasks: BackgroundTasks
-    ) -> Review:
+    async def create(self, data: ReviewCreate, user_id: uuid.UUID) -> Review:
         await self.game_service.get_by_id(data.game_id)
 
         if data.title and not data.content:
@@ -83,7 +81,7 @@ class ReviewService:
                 title=new_review.title,
                 content=new_review.content,
             )
-            bg_tasks.add_task(
+            self.task_scheduler.schedule(
                 self.moderation_publisher.publish,
                 routing_key="moderation.review.check",
                 payload=payload,
@@ -214,7 +212,6 @@ class ReviewService:
         review_id: uuid.UUID,
         user_id: uuid.UUID,
         data: ReviewUpdate,
-        bg_tasks: BackgroundTasks,
     ) -> Review:
         review = await self.repo.get_by_id(review_id)
         if not review:
@@ -234,6 +231,7 @@ class ReviewService:
         if new_title and not new_content:
             raise BusinessRuleError("Content cannot be empty if title is provided.")
 
+        payload: ModerationPayload | None = None
         if new_title != review.title or new_content != review.content:
             review.content_version += 1
             if not new_title and not new_content:
@@ -258,20 +256,22 @@ class ReviewService:
                     title=new_title,
                     content=new_content,
                 )
-                bg_tasks.add_task(
-                    self.moderation_publisher.publish,
-                    routing_key="moderation.review.check",
-                    payload=payload,
-                )
-                logger.info(
-                    "[REVIEWS] Review %s edited to v%s; enqueued for moderation (status=%s)",
-                    review.id,
-                    review.content_version,
-                    review.moderation_status,
-                )
 
         review.sqlmodel_update(updated_fields)
-        return await self.repo.add(review)
+        updated_review = await self.repo.add(review)
+        if payload is not None:
+            self.task_scheduler.schedule(
+                self.moderation_publisher.publish,
+                routing_key="moderation.review.check",
+                payload=payload,
+            )
+            logger.info(
+                "[REVIEWS] Review %s edited to v%s; enqueued for moderation (status=%s)",
+                updated_review.id,
+                updated_review.content_version,
+                updated_review.moderation_status,
+            )
+        return updated_review
 
     async def update_moderation_status(
         self, review: Review, new_status: ModerationStatus

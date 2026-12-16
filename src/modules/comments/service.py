@@ -2,10 +2,8 @@ import logging
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import BackgroundTasks
-
 from src.core.exceptions import BusinessRuleError, ForbiddenError, NotFoundError
-from src.core.ports import ModerationPublisherPort
+from src.core.ports import ModerationPublisherPort, TaskSchedulerPort
 from src.modules.comment_moderation.models import CommentModeration
 from src.modules.comments.models import Comment, CommentCreate, CommentUpdate
 from src.modules.comments.repository import CommentRepository
@@ -28,14 +26,14 @@ class CommentService:
         repo: CommentRepository,
         review_service: ReviewService,
         moderation_publisher: ModerationPublisherPort,
+        task_scheduler: TaskSchedulerPort,
     ):
         self.repo = repo
         self.review_service = review_service
         self.moderation_publisher = moderation_publisher
+        self.task_scheduler = task_scheduler
 
-    async def create(
-        self, data: CommentCreate, user_id: uuid.UUID, bg_tasks: BackgroundTasks
-    ) -> CommentResponse:
+    async def create(self, data: CommentCreate, user_id: uuid.UUID) -> CommentResponse:
         await self.review_service.get_by_id(data.review_id)
 
         if not data.content or not data.content.strip():
@@ -55,7 +53,7 @@ class CommentService:
             type=ModerationType.COMMENT,
             content=new_comment.content,
         )
-        bg_tasks.add_task(
+        self.task_scheduler.schedule(
             self.moderation_publisher.publish,
             routing_key="moderation.comment.check",
             payload=payload,
@@ -106,7 +104,6 @@ class CommentService:
         comment_id: uuid.UUID,
         user_id: uuid.UUID,
         new_data: CommentUpdate,
-        bg_tasks: BackgroundTasks,
     ) -> CommentResponse:
         comment = await self.get_by_id(comment_id)
         if comment.user_id != user_id:
@@ -118,6 +115,7 @@ class CommentService:
         if "content" in updated_data and (not new_content or not new_content.strip()):
             raise BusinessRuleError("Content cannot be empty.")
 
+        payload: ModerationPayload | None = None
         if new_content != comment.content:
             comment.content_version += 1
             comment.moderation_enqueued_at = datetime.now(UTC)
@@ -132,19 +130,21 @@ class CommentService:
                 type=ModerationType.COMMENT,
                 content=new_content,
             )
-            bg_tasks.add_task(
+
+        comment.sqlmodel_update(updated_data)
+        updated_comment = await self.repo.add(comment)
+        if payload is not None:
+            self.task_scheduler.schedule(
                 self.moderation_publisher.publish,
                 routing_key="moderation.comment.check",
                 payload=payload,
             )
             logger.info(
                 "[COMMENTS] Comment %s edited to v%s; enqueued for moderation (status=%s)",
-                comment.id,
-                comment.content_version,
-                comment.moderation_status,
+                updated_comment.id,
+                updated_comment.content_version,
+                updated_comment.moderation_status,
             )
-        comment.sqlmodel_update(updated_data)
-        updated_comment = await self.repo.add(comment)
         return self._to_comment_response(updated_comment, user_id)
 
     async def update_moderation_status(

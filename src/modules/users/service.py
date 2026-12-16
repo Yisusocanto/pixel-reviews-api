@@ -6,8 +6,6 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlencode
 
-from fastapi import BackgroundTasks
-
 from src.core.exceptions import (
     BusinessRuleError,
     ConflictError,
@@ -17,7 +15,7 @@ from src.core.exceptions import (
     StorageError,
     UnauthorizedError,
 )
-from src.core.ports import MailerPort, StoragePort
+from src.core.ports import MailerPort, StoragePort, TaskSchedulerPort
 from src.core.settings import settings
 from src.lib.password_handler import check_password, hash_password
 from src.modules.password_reset_tokens.models import PasswordResetTokenCreate
@@ -45,6 +43,7 @@ class UserService:
         password_reset_token_service: PasswordResetTokenService,
         storage: StoragePort,
         mailer: MailerPort,
+        task_scheduler: TaskSchedulerPort,
     ) -> None:
         self.repo = repo
         self.review_service = review_service
@@ -52,6 +51,7 @@ class UserService:
         self.password_reset_token_service = password_reset_token_service
         self.storage = storage
         self.mailer = mailer
+        self.task_scheduler = task_scheduler
 
     async def create(self, data: UserCreate) -> User:
         existing_username = await self.repo.get_by_username(data.username)
@@ -205,7 +205,7 @@ class UserService:
         logger.info("[USERS] User %s changed profile photo to %s", user.id, new_key)
         return updated_user
 
-    async def forgot_password(self, email: str, bg_tasks: BackgroundTasks):
+    async def forgot_password(self, email: str):
         response = {"message": "Check your inbox to reset your password."}
 
         user = await self.repo.get_by_email(email)
@@ -226,7 +226,7 @@ class UserService:
             PasswordResetTokenCreate(user_id=user.id, token_hash=token_hash, expires_at=expires_at)
         )
 
-        bg_tasks.add_task(
+        self.task_scheduler.schedule(
             self.mailer.send_forgot_password_email,
             email=user.email,
             username=user.username,

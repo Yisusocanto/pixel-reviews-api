@@ -6,6 +6,11 @@ from src.core.exceptions import BusinessRuleError, ForbiddenError, NotFoundError
 from src.core.ports import ModerationPublisherPort, TaskSchedulerPort
 from src.modules.games.schemas import GameStats
 from src.modules.games.service import GameService
+from src.modules.moderation.policy import (
+    build_owner_moderation_info,
+    can_appeal_content,
+    evaluate_content_edit,
+)
 from src.modules.review_moderation.models import Judge, ReviewModeration, Verdict
 from src.modules.reviews.models import Review, ReviewCreate, ReviewUpdate
 from src.modules.reviews.repository import ReviewRepository
@@ -233,22 +238,22 @@ class ReviewService:
 
         payload: ModerationPayload | None = None
         if new_title != review.title or new_content != review.content:
-            review.content_version += 1
-            if not new_title and not new_content:
-                review.moderation_status = ModerationStatus.APPROVED
-                review.moderated_version = review.content_version
+            edit_decision = evaluate_content_edit(
+                current_status=review.moderation_status,
+                current_content_version=review.content_version,
+                has_text=bool(new_title or new_content),
+            )
+            review.content_version = edit_decision.new_content_version
+            review.moderation_status = edit_decision.new_status
+            if edit_decision.new_moderated_version is not None:
+                review.moderated_version = edit_decision.new_moderated_version
                 logger.info(
                     "[REVIEWS] Review %s (v%s) cleared text; auto-approved",
                     review.id,
                     review.content_version,
                 )
-            else:
+            if edit_decision.should_enqueue:
                 review.moderation_enqueued_at = datetime.now(UTC)
-                review.moderation_status = (
-                    ModerationStatus.PENDING
-                    if review.moderation_status != ModerationStatus.REJECTED
-                    else ModerationStatus.REJECTED
-                )
                 payload = ModerationPayload(
                     id=review.id,
                     version=review.content_version,
@@ -290,8 +295,12 @@ class ReviewService:
         if review.user_id != user_id:
             raise ForbiddenError("User not allowed.")
 
-        moderation_info = self._get_moderation_info(review, user_id)
-        if not moderation_info or not moderation_info["can_appeal"]:
+        if not can_appeal_content(
+            moderation_status=review.moderation_status,
+            content_version=review.content_version,
+            moderated_version=review.moderated_version,
+            history=review.moderations or [],
+        ):
             raise BusinessRuleError("This review cannot be appealed.")
 
         review.moderation_status = ModerationStatus.NEEDS_REVIEW
@@ -370,20 +379,12 @@ class ReviewService:
 
     @staticmethod
     def _get_moderation_info(review: Review, current_user_id: uuid.UUID | None):
-        if current_user_id is not None and review.user_id == current_user_id:
-            already_appealed_or_decided = any(
-                m.content_version == review.content_version
-                and m.judge in (Judge.USER_APPEAL, Judge.ADMIN)
-                for m in (review.moderations or [])
-            )
-            can_appeal = (
-                review.moderation_status == ModerationStatus.REJECTED
-                and review.content_version == review.moderated_version
-                and not already_appealed_or_decided
-            )
-            return {
-                "status": review.moderation_status,
-                "reason": review.moderation_reason,
-                "can_appeal": can_appeal,
-            }
-        return None
+        return build_owner_moderation_info(
+            owner_id=review.user_id,
+            viewer_id=current_user_id,
+            moderation_status=review.moderation_status,
+            moderation_reason=review.moderation_reason,
+            content_version=review.content_version,
+            moderated_version=review.moderated_version,
+            history=review.moderations or [],
+        )

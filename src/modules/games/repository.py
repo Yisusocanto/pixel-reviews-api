@@ -130,3 +130,13 @@ class GameRepository:
         result = await self.session.exec(stmt)
         total = result.first()
         return total if total is not None else 0
+
+    async def has_platform(self, game_id: uuid.UUID, platform_id: uuid.UUID) -> bool:
+        stmt = (
+            select(Platform)
+            .join(GamePlatformLink)
+            .where(GamePlatformLink.game_id == game_id, GamePlatformLink.platform_id == platform_id)
+        )
+        result = await self.session.exec(stmt)
+        platform = result.first()
+        return bool(platform)

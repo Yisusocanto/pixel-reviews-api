@@ -37,7 +37,9 @@ class ReviewRepository:
                 selectinload(Review.user),
                 selectinload(Review.game),
                 selectinload(Review.moderations),
+                selectinload(Review.platform),
             )
+            .execution_options(populate_existing=True)
         )
         result = await self.session.exec(stmt)
         return result.first()
@@ -55,6 +57,7 @@ class ReviewRepository:
                 selectinload(Review.user),
                 selectinload(Review.game),
                 selectinload(Review.moderations),
+                selectinload(Review.platform),
             )
         )
         result = await self.session.exec(stmt)
@@ -74,6 +77,7 @@ class ReviewRepository:
                 selectinload(Review.game),
                 selectinload(Review.user),
                 selectinload(Review.moderations),
+                selectinload(Review.platform),
             )
         )
         result = await self.session.exec(stmt)
@@ -107,6 +111,7 @@ class ReviewRepository:
                 selectinload(Review.user),
                 selectinload(Review.game),
                 selectinload(Review.moderations),
+                selectinload(Review.platform),
             )
         )
         if user_id:

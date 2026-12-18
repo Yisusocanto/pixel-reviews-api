@@ -115,3 +115,6 @@ class GameService:
             raise NotFoundError("Game not found.")
 
         return game
+
+    async def has_platform(self, game_id: uuid.UUID, platform_id: uuid.UUID) -> bool:
+        return await self.repo.has_platform(game_id=game_id, platform_id=platform_id)

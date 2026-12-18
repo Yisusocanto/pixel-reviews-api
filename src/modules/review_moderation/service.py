@@ -1,6 +1,10 @@
 import uuid
 
-from src.core.exceptions import ConflictError
+from src.modules.moderation.policy import (
+    evaluate_admin_decision,
+    evaluate_worker_verdict,
+    is_version_appealed,
+)
 from src.modules.notifications.models import CreateNotification, EntityType, NotificationType
 from src.modules.notifications.service import NotificationService
 from src.modules.review_moderation.models import ReviewModeration
@@ -14,7 +18,6 @@ from src.modules.reviews.models import Review
 from src.modules.reviews.service import ReviewService
 from src.modules.users.models import User
 from src.schemas.moderation import (
-    VERDICT_STATUS_MAP,
     AdminDecisionRequest,
     Judge,
     ModerationStatus,
@@ -37,17 +40,20 @@ class ReviewModerationService:
 
     async def create(self, data: ModerationVerdictRequest) -> ModerationVerdictResult:
         review = await self.review_service.get_by_id(data.id)
-        if data.version != review.content_version:
-            return ModerationVerdictResult(result="stale")
-
-        if data.version == review.moderated_version:
-            return ModerationVerdictResult(result="duplicate")
-
-        review.moderation_reason = data.reason if data.verdict != Verdict.APPROVE else None
-        review.moderated_version = data.version
-        review.moderation_status = VERDICT_STATUS_MAP.get(
-            data.verdict, ModerationStatus.NEEDS_REVIEW
+        decision = evaluate_worker_verdict(
+            content_version=review.content_version,
+            moderated_version=review.moderated_version,
+            incoming_version=data.version,
+            verdict=data.verdict,
+            reason=data.reason,
         )
+        if decision.result != "applied":
+            return ModerationVerdictResult(result=decision.result)
+
+        assert decision.new_status is not None and decision.new_moderated_version is not None
+        review.moderation_reason = decision.new_reason
+        review.moderated_version = decision.new_moderated_version
+        review.moderation_status = decision.new_status
 
         moderation = ReviewModeration(
             review_id=data.id,
@@ -113,28 +119,25 @@ class ReviewModerationService:
         admin_user: User,
     ) -> AdminModerationReviewItem:
         review = await self.review_service.get_by_id(review_id)
-        if data.version != review.content_version:
-            raise ConflictError("Review content was modified by the author. Please reload.")
+        decision = evaluate_admin_decision(
+            content_version=review.content_version,
+            expected_version=data.version,
+            decision=data.decision,
+            requested_reason=data.reason,
+            current_reason=review.moderation_reason,
+            entity_label="Review",
+        )
 
-        if data.decision == "approve":
-            verdict = Verdict.APPROVE
-            new_status = ModerationStatus.APPROVED
-            reason = None
-        else:
-            verdict = Verdict.REJECT
-            new_status = ModerationStatus.REJECTED
-            reason = data.reason or review.moderation_reason or "policy_violation"
-
-        review.moderation_status = new_status
-        review.moderation_reason = reason
-        review.moderated_version = review.content_version
+        review.moderation_status = decision.new_status
+        review.moderation_reason = decision.reason
+        review.moderated_version = decision.moderated_version
 
         moderation = ReviewModeration(
             review_id=review.id,
             content_version=review.content_version,
-            verdict=verdict,
+            verdict=decision.verdict,
             judge=Judge.ADMIN,
-            reason=reason,
+            reason=decision.reason,
             scores={},
             admin_id=admin_user.id,
             note=data.note,
@@ -154,8 +157,10 @@ class ReviewModerationService:
                         "reviewTitle": updated_review.title or "",
                         "gameTitle": updated_review.game.title if updated_review.game else "",
                         "gameSlug": updated_review.game.slug if updated_review.game else "",
-                        "verdict": "approved" if verdict == Verdict.APPROVE else "rejected",
-                        "reason": reason or "",
+                        "verdict": "approved"
+                        if decision.verdict == Verdict.APPROVE
+                        else "rejected",
+                        "reason": decision.reason or "",
                     },
                 )
             )
@@ -170,10 +175,7 @@ class ReviewModerationService:
             reverse=True,
         )
         latest = ReviewModerationHistoryItem.model_validate(sorted_mods[0]) if sorted_mods else None
-        is_appeal = any(
-            m.content_version == review.content_version and m.judge == Judge.USER_APPEAL
-            for m in sorted_mods
-        )
+        is_appeal = is_version_appealed(review.content_version, sorted_mods)
         return AdminModerationReviewItem.model_validate(
             review,
             update={

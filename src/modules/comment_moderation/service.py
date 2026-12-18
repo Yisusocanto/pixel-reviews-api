@@ -1,6 +1,5 @@
 import uuid
 
-from src.core.exceptions import ConflictError
 from src.modules.comment_moderation.models import CommentModeration
 from src.modules.comment_moderation.repository import CommentModerationRepository
 from src.modules.comment_moderation.schemas import (
@@ -10,11 +9,15 @@ from src.modules.comment_moderation.schemas import (
 )
 from src.modules.comments.models import Comment
 from src.modules.comments.service import CommentService
+from src.modules.moderation.policy import (
+    evaluate_admin_decision,
+    evaluate_worker_verdict,
+    is_version_appealed,
+)
 from src.modules.notifications.models import CreateNotification, EntityType, NotificationType
 from src.modules.notifications.service import NotificationService
 from src.modules.users.models import User
 from src.schemas.moderation import (
-    VERDICT_STATUS_MAP,
     AdminDecisionRequest,
     Judge,
     ModerationStatus,
@@ -37,17 +40,20 @@ class CommentModerationService:
 
     async def create(self, data: ModerationVerdictRequest) -> ModerationVerdictResult:
         comment = await self.comment_service.get_by_id(data.id)
-        if data.version != comment.content_version:
-            return ModerationVerdictResult(result="stale")
-
-        if data.version == comment.moderated_version:
-            return ModerationVerdictResult(result="duplicate")
-
-        comment.moderation_reason = data.reason if data.verdict != Verdict.APPROVE else None
-        comment.moderated_version = data.version
-        comment.moderation_status = VERDICT_STATUS_MAP.get(
-            data.verdict, ModerationStatus.NEEDS_REVIEW
+        decision = evaluate_worker_verdict(
+            content_version=comment.content_version,
+            moderated_version=comment.moderated_version,
+            incoming_version=data.version,
+            verdict=data.verdict,
+            reason=data.reason,
         )
+        if decision.result != "applied":
+            return ModerationVerdictResult(result=decision.result)
+
+        assert decision.new_status is not None and decision.new_moderated_version is not None
+        comment.moderation_reason = decision.new_reason
+        comment.moderated_version = decision.new_moderated_version
+        comment.moderation_status = decision.new_status
 
         moderation = CommentModeration(
             comment_id=comment.id,
@@ -127,28 +133,25 @@ class CommentModerationService:
         admin_user: User,
     ) -> AdminModerationCommentItem:
         comment = await self.comment_service.get_by_id(comment_id)
-        if data.version != comment.content_version:
-            raise ConflictError("Comment content was modified by the author. Please reload.")
+        decision = evaluate_admin_decision(
+            content_version=comment.content_version,
+            expected_version=data.version,
+            decision=data.decision,
+            requested_reason=data.reason,
+            current_reason=comment.moderation_reason,
+            entity_label="Comment",
+        )
 
-        if data.decision == "approve":
-            verdict = Verdict.APPROVE
-            new_status = ModerationStatus.APPROVED
-            reason = None
-        else:
-            verdict = Verdict.REJECT
-            new_status = ModerationStatus.REJECTED
-            reason = data.reason or comment.moderation_reason or "policy_violation"
-
-        comment.moderation_status = new_status
-        comment.moderation_reason = reason
-        comment.moderated_version = comment.content_version
+        comment.moderation_status = decision.new_status
+        comment.moderation_reason = decision.reason
+        comment.moderated_version = decision.moderated_version
 
         moderation = CommentModeration(
             comment_id=comment.id,
             content_version=comment.content_version,
-            verdict=verdict,
+            verdict=decision.verdict,
             judge=Judge.ADMIN,
-            reason=reason,
+            reason=decision.reason,
             scores={},
             admin_id=admin_user.id,
             note=data.note,
@@ -163,7 +166,7 @@ class CommentModerationService:
                 ),
                 "comment": updated_comment.content[:140],
             }
-            if verdict == Verdict.APPROVE:
+            if decision.verdict == Verdict.APPROVE:
                 if updated_comment.review:
                     await self.notification_service.add(
                         CreateNotification(
@@ -200,7 +203,7 @@ class CommentModerationService:
                         metadata_info={
                             **base_metadata,
                             "verdict": "rejected",
-                            "reason": reason or "",
+                            "reason": decision.reason or "",
                         },
                     )
                 )
@@ -217,10 +220,7 @@ class CommentModerationService:
         latest = (
             CommentModerationHistoryItem.model_validate(sorted_mods[0]) if sorted_mods else None
         )
-        is_appeal = any(
-            m.content_version == comment.content_version and m.judge == Judge.USER_APPEAL
-            for m in sorted_mods
-        )
+        is_appeal = is_version_appealed(comment.content_version, sorted_mods)
         return AdminModerationCommentItem.model_validate(
             comment,
             update={

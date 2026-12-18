@@ -8,6 +8,11 @@ from src.modules.comment_moderation.models import CommentModeration
 from src.modules.comments.models import Comment, CommentCreate, CommentUpdate
 from src.modules.comments.repository import CommentRepository
 from src.modules.comments.schemas import CommentPagination, CommentResponse
+from src.modules.moderation.policy import (
+    build_owner_moderation_info,
+    can_appeal_content,
+    evaluate_content_edit,
+)
 from src.modules.reviews.service import ReviewService
 from src.schemas.moderation import (
     Judge,
@@ -117,19 +122,21 @@ class CommentService:
 
         payload: ModerationPayload | None = None
         if new_content != comment.content:
-            comment.content_version += 1
-            comment.moderation_enqueued_at = datetime.now(UTC)
-            comment.moderation_status = (
-                ModerationStatus.PENDING
-                if comment.moderation_status != ModerationStatus.REJECTED
-                else ModerationStatus.REJECTED
+            edit_decision = evaluate_content_edit(
+                current_status=comment.moderation_status,
+                current_content_version=comment.content_version,
+                has_text=True,
             )
-            payload = ModerationPayload(
-                id=comment.id,
-                version=comment.content_version,
-                type=ModerationType.COMMENT,
-                content=new_content,
-            )
+            comment.content_version = edit_decision.new_content_version
+            comment.moderation_status = edit_decision.new_status
+            if edit_decision.should_enqueue:
+                comment.moderation_enqueued_at = datetime.now(UTC)
+                payload = ModerationPayload(
+                    id=comment.id,
+                    version=comment.content_version,
+                    type=ModerationType.COMMENT,
+                    content=new_content,
+                )
 
         comment.sqlmodel_update(updated_data)
         updated_comment = await self.repo.add(comment)
@@ -161,8 +168,12 @@ class CommentService:
         if comment.user_id != user_id:
             raise ForbiddenError("User not allowed.")
 
-        moderation_info = self._get_moderation_info(comment, user_id)
-        if not moderation_info or not moderation_info["can_appeal"]:
+        if not can_appeal_content(
+            moderation_status=comment.moderation_status,
+            content_version=comment.content_version,
+            moderated_version=comment.moderated_version,
+            history=comment.moderations or [],
+        ):
             raise BusinessRuleError("This comment cannot be appealed.")
 
         comment.moderation_status = ModerationStatus.NEEDS_REVIEW
@@ -203,20 +214,12 @@ class CommentService:
 
     @staticmethod
     def _get_moderation_info(comment: Comment, current_user_id: uuid.UUID | None):
-        if current_user_id is not None and comment.user_id == current_user_id:
-            already_appealed_or_decided = any(
-                m.content_version == comment.content_version
-                and m.judge in (Judge.USER_APPEAL, Judge.ADMIN)
-                for m in (comment.moderations or [])
-            )
-            can_appeal = (
-                comment.moderation_status == ModerationStatus.REJECTED
-                and comment.content_version == comment.moderated_version
-                and not already_appealed_or_decided
-            )
-            return {
-                "status": comment.moderation_status,
-                "reason": comment.moderation_reason,
-                "can_appeal": can_appeal,
-            }
-        return None
+        return build_owner_moderation_info(
+            owner_id=comment.user_id,
+            viewer_id=current_user_id,
+            moderation_status=comment.moderation_status,
+            moderation_reason=comment.moderation_reason,
+            content_version=comment.content_version,
+            moderated_version=comment.moderated_version,
+            history=comment.moderations or [],
+        )

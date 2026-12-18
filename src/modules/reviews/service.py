@@ -57,6 +57,13 @@ class ReviewService:
     async def create(self, data: ReviewCreate, user_id: uuid.UUID) -> Review:
         await self.game_service.get_by_id(data.game_id)
 
+        if data.platform_id is not None:
+            has_platform = await self.game_service.has_platform(
+                game_id=data.game_id, platform_id=data.platform_id
+            )
+            if not has_platform:
+                raise BusinessRuleError("The selected platform is not available for the game.")
+
         if data.title and not data.content:
             raise BusinessRuleError("Content cannot be empty.")
 
@@ -226,8 +233,17 @@ class ReviewService:
             raise ForbiddenError("User not allowed.")
 
         updated_fields = data.model_dump(exclude_unset=True)
+        if "platform_id" in updated_fields and updated_fields["platform_id"] is not None:
+            has_platform = await self.game_service.has_platform(
+                game_id=review.game_id, platform_id=updated_fields["platform_id"]
+            )
+            if not has_platform:
+                raise BusinessRuleError("The selected platform is not available for the game.")
         if "contains_spoilers" in updated_fields and updated_fields["contains_spoilers"] is None:
             updated_fields.pop("contains_spoilers")
+        if "is_replay" in updated_fields and updated_fields["is_replay"] is None:
+            updated_fields.pop("is_replay")
+
         new_title = updated_fields.get("title", review.title)
         new_content = updated_fields.get("content", review.content)
         if not new_title and not new_content:

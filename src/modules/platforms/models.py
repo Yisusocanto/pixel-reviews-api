@@ -7,6 +7,7 @@ from sqlmodel import Field, Relationship, SQLModel
 
 if TYPE_CHECKING:
     from src.modules.genres.models import Game
+    from src.modules.reviews.models import Review
 
 
 class GamePlatformLink(SQLModel, table=True):
@@ -39,6 +40,7 @@ class Platform(PlatformBase, table=True):
     games: list["Game"] = Relationship(  # noqa: UP037
         back_populates="platforms", link_model=GamePlatformLink
     )
+    reviews: list["Review"] = Relationship(back_populates="platform")  # noqa: UP037
 
 
 class PlatformCreate(PlatformBase):

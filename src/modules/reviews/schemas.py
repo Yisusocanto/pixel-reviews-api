@@ -4,6 +4,7 @@ from pydantic import Field
 
 from src.core.mixins import TimestampMixin
 from src.modules.games.models import Game
+from src.modules.platforms.models import Platform
 from src.modules.reviews.models import ReviewBase
 from src.modules.users.models import UserResponse
 from src.schemas.moderation import ModerationInfo
@@ -30,6 +31,7 @@ class ReviewResponse(ReviewBase, TimestampMixin):
 
     user: ReviewAuthor
     game: Game
+    platform: Platform | None = None
 
 
 class ReviewPagination(Pagination):

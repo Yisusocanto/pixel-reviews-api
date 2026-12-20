@@ -10,8 +10,9 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from src.core.exceptions import ConflictError
 from src.modules.comments.models import Comment
 from src.modules.likes.models import Like
+from src.modules.platforms.models import Platform
 from src.modules.review_moderation.models import ReviewModeration
-from src.modules.reviews.models import Review
+from src.modules.reviews.models import CompletionStatus, Review
 from src.schemas.moderation import ModerationStatus
 
 
@@ -249,3 +250,65 @@ class ReviewRepository:
             .label("comments_count")
         )
         return comments_count
+
+    async def get_completion_stats(self, game_id: uuid.UUID) -> Sequence[tuple[str, int]]:
+        stmt = (
+            select(
+                Review.completion_status,
+                func.count(col(Review.id)).label("completion_status_count"),
+            )
+            .where(
+                Review.game_id == game_id,
+                Review.moderation_status != ModerationStatus.REJECTED,
+                col(Review.completion_status).is_not(None),
+            )
+            .group_by(col(Review.completion_status))
+        )
+        result = await self.session.exec(stmt)
+        return result.all()
+
+    async def get_platforms_stats(
+        self, game_id: uuid.UUID
+    ) -> Sequence[tuple[uuid.UUID, str, str, int]]:
+        stmt = (
+            select(
+                Platform.id,
+                Platform.slug,
+                Platform.name,
+                func.count(col(Review.id)).label("count"),
+            )
+            .select_from(Review)
+            .join(Platform, col(Platform.id) == col(Review.platform_id))
+            .where(
+                Review.game_id == game_id,
+                Review.moderation_status != ModerationStatus.REJECTED,
+                col(Review.platform_id).is_not(None),
+            )
+            .group_by(col(Platform.id), col(Platform.slug), col(Platform.name))
+            .order_by(func.count(col(Review.id)).desc(), col(Platform.name).asc())
+        )
+        result = await self.session.exec(stmt)
+        return result.all()
+
+    async def get_hours_and_replay_stats(
+        self, game_id: uuid.UUID
+    ) -> tuple[float | None, float | None, float | None, int, int, int]:
+        stmt = select(
+            func.avg(Review.hours_played).filter(col(Review.hours_played) > 0),
+            func.avg(Review.hours_played).filter(
+                col(Review.hours_played) > 0,
+                col(Review.completion_status) == CompletionStatus.COMPLETED,
+            ),
+            func.avg(Review.hours_played).filter(
+                col(Review.hours_played) > 0,
+                col(Review.completion_status) == CompletionStatus.PLATINUM,
+            ),
+            func.count(col(Review.id)).filter(col(Review.hours_played) > 0),
+            func.count(col(Review.id)).filter(col(Review.is_replay).is_(True)),
+            func.count(col(Review.id)),
+        ).where(
+            Review.game_id == game_id,
+            Review.moderation_status != ModerationStatus.REJECTED,
+        )
+        result = await self.session.exec(stmt)
+        return result.one()

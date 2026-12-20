@@ -4,7 +4,16 @@ from datetime import UTC, datetime
 
 from src.core.exceptions import BusinessRuleError, ForbiddenError, NotFoundError
 from src.core.ports import ModerationPublisherPort, TaskSchedulerPort
-from src.modules.games.schemas import GameStats
+from src.modules.games.schemas import (
+    CompletionStats,
+    CompletionStatusStat,
+    GamePlayDetailsStats,
+    GameStats,
+    HoursStats,
+    PlatformsStats,
+    PlatformStat,
+    ReplayStats,
+)
 from src.modules.games.service import GameService
 from src.modules.moderation.policy import (
     build_owner_moderation_info,
@@ -364,10 +373,76 @@ class ReviewService:
             }
             for score in range(1, 6)
         ]
+
+        completion_result = await self.repo.get_completion_stats(game_id=game_id)
+        completion_distribution_dict = dict(completion_result)
+        completion_total = sum(completion_distribution_dict.values())
+        completion_breakdown = [
+            CompletionStatusStat(
+                status=status,
+                count=completion_distribution_dict.get(status, 0),
+                percentage=round(
+                    (completion_distribution_dict.get(status, 0) / completion_total) * 100, 1
+                )
+                if completion_total > 0
+                else 0.0,
+            )
+            for status in ("completed", "platinum", "playing", "dropped")
+        ]
+
+        platforms_result = await self.repo.get_platforms_stats(game_id=game_id)
+        platforms_total = sum(count for _, _, _, count in platforms_result)
+        platforms_breakdown = [
+            PlatformStat(
+                id=platform_id,
+                slug=slug,
+                name=name,
+                count=count,
+                percentage=round((count / platforms_total) * 100, 1)
+                if platforms_total > 0
+                else 0.0,
+            )
+            for platform_id, slug, name, count in platforms_result
+        ]
+
+        (
+            avg_hours,
+            avg_completed,
+            avg_platinum,
+            hours_sample_size,
+            replay_count,
+            eligible_total,
+        ) = await self.repo.get_hours_and_replay_stats(game_id=game_id)
+
+        hours_stats = HoursStats(
+            avg=round(float(avg_hours), 1) if avg_hours is not None else None,
+            avg_completed=round(float(avg_completed), 1) if avg_completed is not None else None,
+            avg_platinum=round(float(avg_platinum), 1) if avg_platinum is not None else None,
+            sample_size=hours_sample_size,
+        )
+        replay_stats = ReplayStats(
+            count=replay_count,
+            percentage=round((replay_count / eligible_total) * 100, 1)
+            if eligible_total > 0
+            else 0.0,
+        )
+
         return GameStats(
             total_reviews=total,
             avg_ratings=avg_rating if avg_rating is not None else 0,
             rating_distribution=rating_distribution,
+            play_details=GamePlayDetailsStats(
+                hours=hours_stats,
+                completion=CompletionStats(
+                    total=completion_total,
+                    breakdown=completion_breakdown,
+                ),
+                platforms=PlatformsStats(
+                    total=platforms_total,
+                    breakdown=platforms_breakdown,
+                ),
+                replays=replay_stats,
+            ),
         )
 
     async def user_stats(self, user_id: uuid.UUID):

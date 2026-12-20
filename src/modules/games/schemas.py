@@ -1,4 +1,5 @@
 import uuid
+from typing import Literal
 
 from src.modules.developers.models import Developer
 from src.modules.games.models import GameBase
@@ -23,7 +24,51 @@ class GamePagination(Pagination):
     items: list[GameResponse]
 
 
+class CompletionStatusStat(ConfigBase):
+    status: Literal["completed", "playing", "dropped", "platinum"]
+    count: int
+    percentage: float
+
+
+class CompletionStats(ConfigBase):
+    total: int = 0
+    breakdown: list[CompletionStatusStat]
+
+
+class HoursStats(ConfigBase):
+    avg: float | None = None
+    avg_completed: float | None = None
+    avg_platinum: float | None = None
+    sample_size: int = 0
+
+
+class PlatformStat(ConfigBase):
+    id: uuid.UUID
+    slug: str
+    name: str
+    count: int
+    percentage: float
+
+
+class PlatformsStats(ConfigBase):
+    total: int = 0
+    breakdown: list[PlatformStat]
+
+
+class ReplayStats(ConfigBase):
+    count: int = 0
+    percentage: float = 0.0
+
+
+class GamePlayDetailsStats(ConfigBase):
+    hours: HoursStats
+    completion: CompletionStats
+    platforms: PlatformsStats
+    replays: ReplayStats
+
+
 class GameStats(ConfigBase):
     total_reviews: int
     avg_ratings: float
     rating_distribution: list[dict[str, float]]
+    play_details: GamePlayDetailsStats
